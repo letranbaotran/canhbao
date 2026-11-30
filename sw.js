@@ -1,5 +1,5 @@
-// Service Worker hỗ trợ Offline-first cho Lực lượng Tuần tra Rừng Tiểu khu 277 khi mất sóng 4G
-const CACHE_NAME = 'canhbao-easup-v1';
+// Service Worker hỗ trợ Network-First khi Online & Offline-first cho Lực lượng Tuần tra Rừng Tiểu khu 293 khi mất sóng 4G
+const CACHE_NAME = 'canhbao-easup-v3';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -29,28 +29,54 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Trả về cache ngay và fetch nền
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse.clone());
-              });
-            }
-          })
-          .catch(() => {});
-        return cachedResponse;
-      }
+  // Không can thiệp vào các luồng phát thanh trực tuyến (HLS .m3u8, .aac, .ts, .mp3), request khác tên miền hoặc API động
+  try {
+    const reqUrl = new URL(event.request.url);
+    if (
+      reqUrl.origin !== self.location.origin ||
+      reqUrl.pathname.startsWith('/api/') ||
+      reqUrl.pathname.endsWith('.m3u8') ||
+      reqUrl.pathname.endsWith('.aac') ||
+      reqUrl.pathname.endsWith('.ts') ||
+      reqUrl.pathname.endsWith('.mp3')
+    ) {
+      return;
+    }
+  } catch {
+    return;
+  }
 
-      return fetch(event.request).catch(() => {
-        // Khi mất mạng và không có trong cache, trả về trang gốc
-        if (event.request.mode === 'navigate') {
-          return caches.match('/');
+  // Với yêu cầu chuyển trang HTML (navigation): Network-First để luôn cập nhật giao diện mới nhất
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match(event.request).then((cached) => cached || caches.match('/'));
+        })
+    );
+    return;
+  }
+
+  // Với các tài nguyên tĩnh nội bộ: Thử mạng trước, nếu mất mạng chuyển sang dùng cache
+  event.respondWith(
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
-      });
-    })
+        return networkResponse;
+      })
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        return cached || Response.error();
+      })
   );
 });
