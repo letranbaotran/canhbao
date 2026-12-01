@@ -5,6 +5,22 @@ import { SovereigntyBanner } from './SovereigntyBanner';
 import { WebGISMap } from './WebGISMap';
 import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
+import { NavigationBar, type EcosystemSectionId } from './ecosystem/NavigationBar';
+import { AIResearchLabPanel } from './ecosystem/AIResearchLabPanel';
+import { DataCenterPanel } from './ecosystem/DataCenterPanel';
+import { ResearchAnalyticsPanel } from './ecosystem/ResearchAnalyticsPanel';
+import { EmergencyCenterPanel } from './ecosystem/EmergencyCenterPanel';
+import { ResearchDocumentationPanel } from './ecosystem/ResearchDocumentationPanel';
+import { IoTMonitoringCenter } from './ecosystem/IoTMonitoringCenter';
+import { AlertCenterPanel } from './ecosystem/AlertCenterPanel';
+import { CitizenModePanel } from './ecosystem/CitizenModePanel';
+import { GuideAndHelpPanel } from './ecosystem/GuideAndAboutPanels';
+import { GeolocationPromptModal } from './ecosystem/GeolocationPromptModal';
+import {
+  ZaloQuickSubscriptionWidget,
+  ZaloPreviewModal,
+  ZaloWebhookConfigModal,
+} from './ecosystem/ZaloPreviewAndWebhookModals';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -56,9 +72,16 @@ import {
   Crosshair,
   AlertTriangle,
   CheckCircle2,
+  ArrowUp,
+  BrainCircuit,
+  Settings,
 } from 'lucide-react';
 
 export const CommandCenterDashboard: React.FC = () => {
+  const [activeSection, setActiveSection] = useState<EcosystemSectionId>('overview');
+  const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
+  const [showZaloPreviewModal, setShowZaloPreviewModal] = useState<boolean>(false);
+  const [showZaloWebhookModal, setShowZaloWebhookModal] = useState<boolean>(false);
   const [telemetryTab, setTelemetryTab] = useState<'LIVE' | 'SIMULATOR'>('LIVE');
   const [currentUser, setCurrentUser] = useState<CurrentSessionUser>({
     email: '',
@@ -426,6 +449,13 @@ export const CommandCenterDashboard: React.FC = () => {
     };
   }, [selectedVillage, currentUser]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => setShowScrollTop(window.scrollY > 320);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
     <div
       onTouchStartCapture={() => alarmSystem.unlockAudio()}
@@ -435,6 +465,18 @@ export const CommandCenterDashboard: React.FC = () => {
       {/* 1. Mốc Khẳng định Chủ quyền Quốc gia & Hoàng Sa, Trường Sa */}
       <SovereigntyBanner />
 
+      {/* 1.1 Thanh Điều Hướng Smart Environmental Monitoring Center (8 mục + Chế độ Người dân) */}
+      <NavigationBar
+        activeSection={activeSection}
+        onSelectSection={(sec) => {
+          setActiveSection(sec);
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }}
+        activeAlertCount={isAnyAlertActive ? 1 : 0}
+      />
+
       {/* 2. Thanh Chỉ số Giám sát Trọng điểm Thời gian thực */}
       <header className="bg-white border-b border-[#0A4393]/20 px-2 sm:px-4 py-2 shadow-sm">
         <div className="max-w-7xl mx-auto grid grid-cols-3 gap-1.5 sm:gap-2.5 text-xs font-mono">
@@ -443,7 +485,7 @@ export const CommandCenterDashboard: React.FC = () => {
             className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs ${
               isHoThuongRed
                 ? 'emergency-flash text-white'
-                : iotData.hoThuong.elevation >= 208.5
+                : isHoThuongYellow
                 ? 'bg-amber-600 border-amber-700 text-white'
                 : 'bg-[#0A4393] border-[#083576] text-white'
             }`}
@@ -454,7 +496,7 @@ export const CommandCenterDashboard: React.FC = () => {
                 HỒ THƯỢNG
               </div>
               <div className="font-extrabold text-[10px] sm:text-xs truncate">
-                {iotData.hoThuong.elevation}m {isHoThuongRed ? '🚨 XẢ LŨ' : iotData.hoThuong.elevation >= 208.5 ? '(BĐ II)' : '(An toàn)'}
+                {iotData.hoThuong.elevation}m {isHoThuongRed ? '🚨 XẢ LŨ' : isHoThuongYellow ? '(BĐ I-II)' : '(An toàn)'}
               </div>
             </div>
           </div>
@@ -548,10 +590,193 @@ export const CommandCenterDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 3. Main Dashboard Bento Grid */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left Column: WebGIS Map (8 cols) */}
-        <div className="lg:col-span-8 flex flex-col gap-4">
+      {/* 3. Main Content Router theo Thanh Điều Hướng Smart Environmental Monitoring Center */}
+      {activeSection === 'alerts' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <AlertCenterPanel
+            mode="ALERTS"
+            iotData={iotData}
+            hydraulicModel={hydraulicModel}
+            communityReports={communityReports}
+            canApprove={canAccessIoT}
+            approverName={currentUser.fullName || currentUser.email || 'Cán bộ quản lý'}
+          />
+        </main>
+      )}
+
+      {activeSection === 'history' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <AlertCenterPanel
+            mode="HISTORY"
+            iotData={iotData}
+            hydraulicModel={hydraulicModel}
+            communityReports={communityReports}
+            canApprove={canAccessIoT}
+            approverName={currentUser.fullName || currentUser.email || 'Cán bộ quản lý'}
+          />
+        </main>
+      )}
+
+      {activeSection === 'ai' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <AIResearchLabPanel iotData={iotData} />
+        </main>
+      )}
+
+      {activeSection === 'datacenter' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <DataCenterPanel />
+        </main>
+      )}
+
+      {activeSection === 'stats' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <ResearchAnalyticsPanel iotData={iotData} />
+        </main>
+      )}
+
+      {activeSection === 'emergency' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <EmergencyCenterPanel
+            canManage={canAccessIoT}
+            actorName={currentUser.fullName || currentUser.email || 'Cán bộ quản lý'}
+          />
+        </main>
+      )}
+
+      {activeSection === 'docs' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <ResearchDocumentationPanel />
+        </main>
+      )}
+
+      {activeSection === 'iot' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 space-y-4">
+          <IoTMonitoringCenter iotData={iotData} lastSyncTime={liveJitter.lastSyncTime} />
+          {canAccessIoT && (
+            <IoTSimulatorTab
+              currentData={iotData}
+              onUpdateData={(newData) => setIotData(newData)}
+              isOpen={true}
+              onToggle={() => setActiveSection('overview')}
+            />
+          )}
+        </main>
+      )}
+
+      {activeSection === 'guide' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <GuideAndHelpPanel onNavigate={(sec) => setActiveSection(sec)} />
+        </main>
+      )}
+
+      {activeSection === 'citizen' && (
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+          <CitizenModePanel hydraulicModel={hydraulicModel} fireRiskAlert={isTk293Red} />
+        </main>
+      )}
+
+      {(activeSection === 'overview' || activeSection === 'map') && (
+        <div className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 space-y-3">
+          {/* Khu vực Research Overview + Đăng ký Zalo ZNS nhanh (Mục C + H) */}
+          {activeSection === 'overview' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+              <section
+                aria-label="Research Overview"
+                className="lg:col-span-7 bg-white border border-[#0A4393]/20 rounded-xl p-3.5 shadow-xs flex flex-col justify-between space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs sm:text-sm font-extrabold text-[#0A4393]">
+                      EASUP RESEARCH — HỆ SINH THÁI AI &amp; CẢNH BÁO SỚM
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-mono text-[10px] font-bold">
+                      MÔ PHỎNG / DEMO
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowZaloWebhookModal(true)}
+                    className="text-[11px] font-semibold text-[#0A4393] hover:underline flex items-center gap-1 shrink-0 cursor-pointer self-start sm:self-center"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Cấu hình Zalo Webhook</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div className="p-2 rounded-lg bg-[#F4F8FD] border border-[#0A4393]/15">
+                    <div className="text-slate-500">Khu vực nghiên cứu</div>
+                    <strong className="text-[#0A4393]">Xã Ea Súp, Đắk Lắk</strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#F4F8FD] border border-[#0A4393]/15">
+                    <div className="text-slate-500">Trạng thái trạm</div>
+                    <strong className="text-amber-800">4/4 trạm (Mô phỏng)</strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#F4F8FD] border border-[#0A4393]/15">
+                    <div className="text-slate-500">Mô hình AI</div>
+                    <strong className="text-[#14532D]">Thử nghiệm (4+4)</strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#14532D]/20">
+                    <div className="text-slate-500">Cháy rừng TK-293</div>
+                    <strong className={isTk293Red ? 'text-rose-700' : 'text-[#14532D]'}>
+                      {iotData.tk293.temperature}°C • Ẩm {iotData.tk293.humidity}%
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#F4F8FD] border border-[#0A4393]/15">
+                    <div className="text-slate-500">Thủy văn Hồ Thượng</div>
+                    <strong className="text-[#0A4393]">
+                      {iotData.hoThuong.elevation}m • {iotData.hoThuong.discharge}m³/s
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <div className="text-slate-500">Xác minh gần nhất</div>
+                    <strong className="text-slate-800">28/11/2026 (TK-293)</strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('ai')}
+                    className="px-2.5 py-1 rounded-lg bg-[#14532D] hover:bg-[#166534] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <BrainCircuit className="w-3.5 h-3.5" />
+                    <span>AI Research Lab</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('datacenter')}
+                    className="px-2.5 py-1 rounded-lg bg-[#0A4393] hover:bg-[#083576] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>Data Center</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('citizen')}
+                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Chế độ Người dân</span>
+                  </button>
+                </div>
+              </section>
+
+              <div className="lg:col-span-5">
+                <ZaloQuickSubscriptionWidget
+                  onOpenWebhookConfig={() => setShowZaloWebhookModal(true)}
+                  onOpenZaloPreview={() => setShowZaloPreviewModal(true)}
+                  onOpenEmergencyCenter={() => setActiveSection('emergency')}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Main Dashboard Bento Grid */}
+          <main className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left Column: WebGIS Map (8 cols, hoặc 12 cols khi ở tab Bản đồ) */}
+            <div className={`${activeSection === 'map' ? 'lg:col-span-12' : 'lg:col-span-8'} flex flex-col gap-4`}>
           <div id="gis-map-section">
             <WebGISMap
               onOpenCommunityReport={() => {
@@ -832,7 +1057,8 @@ export const CommandCenterDashboard: React.FC = () => {
           )}
         </div>
 
-        {/* Right Column: Alert Center & Command Telemetry (4 cols) */}
+        {/* Right Column: Alert Center & Command Telemetry (4 cols, hiển thị ở Trang Tổng quan) */}
+        {activeSection === 'overview' && (
         <div className="lg:col-span-4 flex flex-col gap-4">
           {/* TAB CHUYỂN MẠCH: CHỈ HIỂN THỊ TAB CẢM BIẾN IoT KHI LÀ CÁN BỘ QUẢN LÝ / ADMIN (GIAO DIỆN KHÁCH HOÀN TOÀN KHÔNG HIỆN) */}
           {canAccessIoT ? (
@@ -850,11 +1076,11 @@ export const CommandCenterDashboard: React.FC = () => {
                 <span
                   className={`text-[9px] px-1 py-0.2 rounded font-normal shrink-0 ${
                     telemetryTab === 'LIVE'
-                      ? 'bg-white text-[#0A4393] font-bold'
-                      : 'bg-[#F0F6FF] text-[#0A4393]'
+                      ? 'bg-amber-300 text-slate-950 font-bold'
+                      : 'bg-amber-100 text-amber-900'
                   }`}
                 >
-                  LIVE
+                  DEMO
                 </span>
               </button>
 
@@ -875,32 +1101,31 @@ export const CommandCenterDashboard: React.FC = () => {
               <div className="flex items-center gap-2 text-xs font-bold font-mono text-[#0A4393]">
                 <Activity className="w-4 h-4 text-[#0A4393]" />
                 <span>SỐ LIỆU TỪ VỆ TINH NASA</span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800 font-mono">
-                  LIVE
+                <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-100 text-amber-900 font-mono">
+                  MÔ PHỎNG
                 </span>
               </div>
             </div>
           )}
 
-          {/* NỘI DUNG 1: CHUỖI SỐ LIỆU QUAN TRẮC TRỰC CHIẾN TỪ VỆ TINH NASA & CẢM BIẾN IoT THỜI GIAN THỰC */}
+          {/* NỘI DUNG 1: CHUỖI SỐ LIỆU QUAN TRẮC TỪ VỆ TINH NASA & CẢM BIẾN IoT (MÔ PHỎNG) */}
           {telemetryTab === 'LIVE' && (
             <section
               aria-label="Chuỗi số liệu quan trắc trực chiến"
               className="bg-white border border-[#0A4393]/25 rounded-xl overflow-hidden shadow-lg flex-1 flex flex-col justify-between"
             >
               <div>
-                {/* THANH TRẠNG THÁI TRỰC TIẾP (LIVE HUD BAR): ĐÈN TÍN HIỆU VỆ TINH & GÓI TIN TELEMETRY */}
-                <div className="px-3 py-2 bg-gradient-to-r from-[#0A4393] via-[#0d55b8] to-[#0A4393] text-white flex items-center justify-between text-[11px] border-b border-[#0A4393]/30 select-none">
+                {/* THANH TRẠNG THÁI MÔ PHỎNG TELEMETRY */}
+                <div className="px-3 py-2 bg-gradient-to-r from-[#0A4393] via-[#0d55b8] to-[#14532D] text-white flex items-center justify-between text-[11px] border-b border-[#0A4393]/30 select-none">
                   <div className="flex items-center gap-2">
                     <span className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 shadow-sm"></span>
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400 shadow-sm"></span>
                     </span>
                     <span className="font-extrabold tracking-wide uppercase text-[10.5px]">
                       VỆ TINH NASA &amp; TRẠM IoT
                     </span>
-                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/30 text-emerald-200 text-[9px] font-bold border border-emerald-400/40 animate-pulse">
-                      LIVE 3.5s
+                    <span className="px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[9px] font-bold">
+                      MÔ PHỎNG
                     </span>
                   </div>
 
@@ -1246,10 +1471,10 @@ export const CommandCenterDashboard: React.FC = () => {
                 {/* DÒNG FOOTER NHỊP TRUYỀN VỆ TINH */}
                 <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500 flex items-center justify-between font-mono">
                   <span className="flex items-center gap-1 truncate">
-                    <Wifi className="w-3 h-3 text-emerald-600 shrink-0" />
-                    <span>NASA VIIRS/MODIS &amp; LoRaWAN 433MHz trực chiến</span>
+                    <Wifi className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span>NASA VIIRS/MODIS &amp; Dữ liệu mô phỏng 4 trạm</span>
                   </span>
-                  <span className="text-[#0A4393] font-bold shrink-0">100% Online</span>
+                  <span className="text-amber-800 font-bold shrink-0">Chế độ Demo</span>
                 </div>
               </div>
             </section>
@@ -1267,7 +1492,10 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </main>
+      </div>
+      )}
 
       {/* MODAL NGUỒN DỮ LIỆU & KIỂM ĐỊNH KHOA HỌC */}
       {showScientificModal && (
@@ -1555,8 +1783,42 @@ export const CommandCenterDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* Nút Quay lại đầu trang */}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="fixed bottom-5 right-5 z-[590] p-3 rounded-full bg-[#0A4393] hover:bg-[#14532D] text-white shadow-lg border border-white/30 cursor-pointer transition-all"
+          title="Quay lại đầu trang"
+          aria-label="Quay lại đầu trang"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      )}
+
+      {/* Thông báo xin quyền truy cập định vị GPS khi mới vào trang */}
+      <GeolocationPromptModal />
+
+      {/* Modal Mô phỏng tin nhắn Zalo ZNS & Cấu hình Webhook */}
+      <ZaloPreviewModal
+        isOpen={showZaloPreviewModal}
+        onClose={() => setShowZaloPreviewModal(false)}
+        areaLabel={
+          isTk293Red
+            ? 'Tiểu khu 293 & Thôn 8, xã Ea Súp'
+            : `Hồ Ea Súp Thượng & Hạ du (${hydraulicModel.affectedVillages.length || 20} thôn buôn)`
+        }
+        severityLabel={isAnyRedAlert ? 'Khẩn cấp' : isHoThuongYellow ? 'Trung bình / Theo dõi' : 'Thông tin định kỳ'}
+        descText={`TK-293: ${iotData.tk293.temperature}°C, ẩm ${iotData.tk293.humidity}%; Hồ Thượng: ${iotData.hoThuong.elevation}m, xả ${iotData.hoThuong.discharge} m³/s.`}
+        guideText="Theo dõi thông tin từ UBND xã Ea Súp, hạn chế đốt thực bì và chủ động kê cao tài sản vùng trũng khi có mưa lớn."
+      />
+      <ZaloWebhookConfigModal
+        isOpen={showZaloWebhookModal}
+        onClose={() => setShowZaloWebhookModal(false)}
+      />
+
       {/* 4. Footer Thông Tin Đề Tài */}
-      <footer className="bg-[#0A4393] border-t border-[#083576] py-3.5 px-4 text-center text-xs text-white font-mono">
+      <footer className="bg-gradient-to-r from-[#0A4393] to-[#14532D] border-t border-[#083576] py-3.5 px-4 text-center text-xs text-white font-mono">
         <p className="font-bold">
           ĐỀ TÀI NGHIÊN CỨU KHOA HỌC KỸ THUẬT • TRƯỜNG THPT EA SÚP, TỈNH ĐẮK LẮK
         </p>

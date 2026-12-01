@@ -53,3 +53,4 @@ jobs:
           publish_dir: ./out
           publish_branch: gh-pages
           commit_message: "chore: auto-deploy latest main (${{ github.sha }}) to GitHub Pages"
+
