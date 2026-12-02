@@ -28,6 +28,10 @@ export const AUTH_CHANGED_EVENT = 'easup-auth-changed';
 export const DEFAULT_ADMIN_PASSWORD_HASH =
   '379ac4bdc27690d365d58ce6b5801593fa4a7d9b23b9fe4fedbc0bdf821f4b46';
 
+export const TEMP_OWNER_EMAIL = 'letranbaotran02@gmail.com';
+export const TEMP_OWNER_PASSWORD_HASH =
+  'fe05ddc5f63175e1d6a0eeb75c63d6dd32ed3a80639772a806d025aaef9c7910';
+
 export const DEFAULT_ACCOUNTS: AuthUserAccount[] = [
   {
     email: MASTER_ADMIN_EMAIL,
@@ -35,6 +39,13 @@ export const DEFAULT_ACCOUNTS: AuthUserAccount[] = [
     role: 'ADMIN',
     createdAt: '2026-01-01T00:00:00.000Z',
     passwordHash: DEFAULT_ADMIN_PASSWORD_HASH,
+  },
+  {
+    email: TEMP_OWNER_EMAIL,
+    fullName: 'Lê Trần Bảo Trân',
+    role: 'ADMIN',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    passwordHash: TEMP_OWNER_PASSWORD_HASH,
   },
 ];
 
@@ -67,6 +78,13 @@ export function sanitizeUserList(rawList: any[]): AuthUserAccount[] {
       email: MASTER_ADMIN_EMAIL,
       role: 'ADMIN',
     };
+  }
+
+  const ownerIdx = valid.findIndex(
+    (u) => u.email.toLowerCase() === TEMP_OWNER_EMAIL.toLowerCase()
+  );
+  if (ownerIdx === -1) {
+    valid.push({ ...DEFAULT_ACCOUNTS[1] });
   }
   return valid;
 }
