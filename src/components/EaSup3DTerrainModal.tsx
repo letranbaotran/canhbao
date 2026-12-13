@@ -178,16 +178,56 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [survivalSec, setSurvivalSec] = useState<number>(0);
   const [hazardMsg, setHazardMsg] = useState<string>('');
   const [gameOver, setGameOver] = useState<boolean>(false);
+  const [woodCount, setWoodCount] = useState<number>(0);
+  const [fishCount, setFishCount] = useState<number>(0);
+  const [firstAidCount, setFirstAidCount] = useState<number>(0);
+  const [nearAction, setNearAction] = useState<{ tree: boolean; water: boolean; safe: boolean; swimming: boolean }>({
+    tree: false,
+    water: false,
+    safe: false,
+    swimming: false,
+  });
+  const [firstAidLesson, setFirstAidLesson] = useState<{ title: string; steps: string } | null>(null);
+  const [actionToast, setActionToast] = useState<string>('');
 
   const keysPressedRef = useRef<Record<string, boolean>>({});
-  const playerStateRef = useRef({ x: -0.5, z: 2.8, yaw: 0, hp: 100, energy: 100, score: 0, time: 0, dead: false });
+  const playerStateRef = useRef({
+    x: -0.5,
+    z: 2.8,
+    yaw: 0,
+    hp: 100,
+    energy: 100,
+    score: 0,
+    time: 0,
+    dead: false,
+    nearTree: false,
+    nearWater: false,
+    inSafe: false,
+  });
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
   const discoveredRef = useRef<string[]>(discoveredIds);
   discoveredRef.current = discoveredIds;
 
+  const showToastMsg = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
+  };
+
   const resetSurvivalGame = () => {
-    playerStateRef.current = { x: -0.5, z: 2.8, yaw: 0, hp: 100, energy: 100, score: 0, time: 0, dead: false };
+    playerStateRef.current = {
+      x: -0.5,
+      z: 2.8,
+      yaw: 0,
+      hp: 100,
+      energy: 100,
+      score: 0,
+      time: 0,
+      dead: false,
+      nearTree: false,
+      nearWater: false,
+      inSafe: false,
+    };
     discoveredRef.current = [];
     setDiscoveredIds([]);
     setActiveDiscovery(null);
@@ -195,8 +235,70 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setEnergy(100);
     setScore(0);
     setSurvivalSec(0);
+    setWoodCount(0);
+    setFishCount(0);
+    setFirstAidCount(0);
+    setFirstAidLesson(null);
     setHazardMsg('');
     setGameOver(false);
+  };
+
+  const handleChopTree = () => {
+    if (!playerStateRef.current.nearTree) return;
+    setWoodCount((w) => w + 1);
+    playerStateRef.current.score += 60;
+    setScore(playerStateRef.current.score);
+    showToastMsg('🪓 Chặt cây thành công: +1 Gỗ (+60 PTS)');
+  };
+
+  const handleFish = () => {
+    if (!playerStateRef.current.nearWater) return;
+    const fishes = ['Cá Lóc', 'Cá Trê', 'Cá Chép', 'Cá Rô'];
+    const caught = fishes[Math.floor(Math.random() * fishes.length)];
+    setFishCount((f) => f + 1);
+    playerStateRef.current.energy = Math.min(100, playerStateRef.current.energy + 18);
+    playerStateRef.current.score += 80;
+    setEnergy(Math.round(playerStateRef.current.energy));
+    setScore(playerStateRef.current.score);
+    showToastMsg(`🎣 Câu được ${caught}! +1 Cá (+80 PTS)`);
+  };
+
+  const handleLearnFirstAid = () => {
+    if (!playerStateRef.current.inSafe) return;
+    const lessons = [
+      {
+        title: 'Sơ cứu Đuối nước (Lũ quét)',
+        steps: '1. Đưa nạn nhân lên chỗ cao khô ráo. 2. Kiểm tra đường thở & gọi 115. 3. Ép tim ngoài lồng ngực & thổi ngạt đúng nhịp nếu ngừng thở, giữ ấm cơ thể.',
+      },
+      {
+        title: 'Sơ cứu Bỏng Lửa Cháy rừng',
+        steps: '1. Dập lửa bằng cách lăn trên đất hoặc trùm khăn ướt. 2. Làm mát vùng bỏng bằng nước sạch 15–20 phút. 3. Không bôi kem đánh răng/mỡ, che bằng gạc vô trùng.',
+      },
+      {
+        title: 'Sơ cứu Ngạt Khói CO',
+        steps: '1. Đưa ngay ra khu vực thoáng gió sạch. 2. Nới lỏng quần áo, đặt nằm nghiêng an toàn. 3. Theo dõi nhịp thở và chuyển tới Trạm Y tế xã Ea Súp.',
+      },
+    ];
+    const lesson = lessons[firstAidCount % lessons.length];
+    setFirstAidLesson(lesson);
+    setFirstAidCount((c) => c + 1);
+    playerStateRef.current.hp = Math.min(100, playerStateRef.current.hp + 30);
+    playerStateRef.current.score += 120;
+    setHp(Math.round(playerStateRef.current.hp));
+    setScore(playerStateRef.current.score);
+  };
+
+  const handleCookFood = () => {
+    if (fishCount < 1 || woodCount < 1) return;
+    setFishCount((f) => f - 1);
+    setWoodCount((w) => w - 1);
+    playerStateRef.current.hp = Math.min(100, playerStateRef.current.hp + 40);
+    playerStateRef.current.energy = Math.min(100, playerStateRef.current.energy + 40);
+    playerStateRef.current.score += 150;
+    setHp(Math.round(playerStateRef.current.hp));
+    setEnergy(Math.round(playerStateRef.current.energy));
+    setScore(playerStateRef.current.score);
+    showToastMsg('🔥 Nấu cá sưởi ấm: +40 HP & +40% Năng lượng (+150 PTS)');
   };
 
   const simStateRef = useRef({
@@ -1117,38 +1219,64 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     scene.add(rainLines);
 
     // =========================================================
-    // GAME KHÁM PHÁ 3D: NHÂN VẬT TUẦN TRA & 5 CHECKPOINT NHIỆM VỤ
+    // GAME SINH TỒN 3D: NHÂN VẬT NGƯỜI SINH TỒN (ĐI BỘ & BƠI LỘI)
     // =========================================================
     const playerGroup = new THREE.Group();
-    const pBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.24, 0.62),
-      new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.35, metalness: 0.5 })
-    );
-    pBody.position.y = 0.22;
-    pBody.castShadow = true;
-    playerGroup.add(pBody);
+    const charBody = new THREE.Group();
 
-    const pCabin = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.2, 0.32),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.36, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 })
     );
-    pCabin.position.set(0, 0.4, -0.04);
-    playerGroup.add(pCabin);
+    torso.position.y = 0.56;
+    torso.castShadow = true;
+    charBody.add(torso);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 })
+    );
+    head.position.y = 0.88;
+    head.castShadow = true;
+    charBody.add(head);
+
+    const rangerHat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.22, 0.08, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.5 })
+    );
+    rangerHat.position.y = 0.99;
+    charBody.add(rangerHat);
+
+    const backpack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.26, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 })
+    );
+    backpack.position.set(0, 0.56, -0.14);
+    charBody.add(backpack);
+
+    const limbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.28, 0.09), limbMat);
+    leftArm.position.set(-0.2, 0.54, 0);
+    charBody.add(leftArm);
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.28, 0.09), limbMat);
+    rightArm.position.set(0.2, 0.54, 0);
+    charBody.add(rightArm);
+    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), limbMat);
+    leftLeg.position.set(-0.08, 0.2, 0);
+    charBody.add(leftLeg);
+    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), limbMat);
+    rightLeg.position.set(0.08, 0.2, 0);
+    charBody.add(rightLeg);
+
+    playerGroup.add(charBody);
 
     const pBeacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.08, 10, 10),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 2.4 })
+      new THREE.RingGeometry(0.32, 0.42, 24),
+      new THREE.MeshBasicMaterial({ color: 0x00f5d4, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
     );
-    pBeacon.position.set(0, 0.58, -0.04);
+    pBeacon.rotation.x = -Math.PI / 2;
+    pBeacon.position.y = 0.08;
     playerGroup.add(pBeacon);
-
-    const pHeadlight = new THREE.Mesh(
-      new THREE.ConeGeometry(0.55, 1.5, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
-    );
-    pHeadlight.rotation.x = Math.PI / 2;
-    pHeadlight.position.set(0, 0.24, 1.05);
-    playerGroup.add(pHeadlight);
     scene.add(playerGroup);
 
     const checkpointMeshes: {
@@ -1545,31 +1673,67 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
 
         const groundY = sampleTerrainHeight(ps.x, ps.z);
         const waterLevel = ps.x > 2.55 ? upperY : lowerY;
-        const py = Math.max(groundY, waterLevel);
+        const isSwimming = waterLevel > groundY + 0.14;
+        const inDeepFlood = waterLevel > groundY + 0.36;
+
+        // Dòng nước lũ mạnh cuốn trôi người chơi về hạ du (Tây-Bắc)
+        if (isSwimming && s.dischargeQ >= 100) {
+          const drift = Math.min(2.6, 0.6 + (s.dischargeQ / 600) * 1.6);
+          ps.x = Math.max(-16.0, ps.x - drift * 0.72 * dt);
+          ps.z = Math.max(-16.0, ps.z - drift * 0.58 * dt);
+        }
+
+        const py = isSwimming ? waterLevel - 0.18 + Math.sin(t * 5) * 0.04 : groundY;
         playerGroup.position.set(ps.x, py, ps.z);
         playerGroup.rotation.y = ps.yaw;
 
+        // Hoạt ảnh Đi bộ vs Bơi lội
+        if (isSwimming) {
+          charBody.rotation.x = 1.15; // Nằm ngang bơi
+          charBody.position.y = 0.25;
+          leftArm.rotation.x = Math.sin(t * 9) * 1.2;
+          rightArm.rotation.x = -Math.sin(t * 9) * 1.2;
+          leftLeg.rotation.x = -Math.sin(t * 9) * 0.7;
+          rightLeg.rotation.x = Math.sin(t * 9) * 0.7;
+        } else {
+          charBody.rotation.x = 0;
+          charBody.position.y = 0;
+          const walkAmp = moveF !== 0 ? Math.sin(t * (boost ? 14 : 9)) * 0.75 : 0;
+          leftArm.rotation.x = walkAmp;
+          rightArm.rotation.x = -walkAmp;
+          leftLeg.rotation.x = -walkAmp;
+          rightLeg.rotation.x = walkAmp;
+        }
+
+        // Kiểm tra gần cây, gần nước, trong khu sơ tán
+        const nearTree = treeBases.some((tb) => Math.hypot(ps.x - tb.x, ps.z - tb.z) < 1.35);
+        const nearWater = isSwimming || waterLevel > groundY - 0.25;
+        const inSafeZone = safeZones.some((sz) => Math.hypot(ps.x - sz.x, ps.z - sz.z) < 1.7);
+        ps.nearTree = nearTree;
+        ps.nearWater = nearWater;
+        ps.inSafe = inSafeZone;
+
         // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu sơ tán, Hòm tiếp tế
         ps.time += dt;
-        if (boost) ps.energy = Math.max(0, ps.energy - dt * 18);
-        else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.5);
+        if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 16 : 4.5));
+        else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.0);
         else ps.energy = Math.min(100, ps.energy + dt * 7);
 
         let warn = '';
-        const inDeepFlood = waterLevel > groundY + 0.36;
         const nearFire = fireRisk && Math.hypot(ps.x + 1.9, ps.z - 7.4) < 2.6;
-        const inSafeZone = safeZones.some((sz) => Math.hypot(ps.x - sz.x, ps.z - sz.z) < 1.6);
 
         if (nearFire) {
-          ps.hp = Math.max(0, ps.hp - dt * 15);
-          warn = '🔥 VÙNG CHÁY RỪNG NGUY HIỂM! RỜI KHỎI NGAY!';
-        } else if (inDeepFlood) {
-          ps.hp = Math.max(0, ps.hp - dt * 8);
-          warn = '🌊 NƯỚC LŨ SÂU! DI CHUYỂN LÊN ĐỒI CAO!';
+          ps.hp = Math.max(0, ps.hp - dt * 16);
+          warn = '🔥 CHÁY VÀO NGƯỜI! MẤT MÁU NHANH — RỜI KHỎI NGAY!';
+        } else if (isSwimming && s.dischargeQ >= 100) {
+          if (inDeepFlood) ps.hp = Math.max(0, ps.hp - dt * 7);
+          warn = '🌊 NƯỚC LŨ MẠNH ĐANG CUỐN TRÔI! BƠI VÀO BỜ!';
+        } else if (isSwimming) {
+          warn = '🏊 Đang bơi dưới nước (Giữ W/A/S/D để bơi)';
         } else if (inSafeZone) {
           ps.hp = Math.min(100, ps.hp + dt * 12);
           ps.energy = Math.min(100, ps.energy + dt * 16);
-          warn = '🛡️ KHU SƠ TÁN AN TOÀN (+Hồi Máu & Năng lượng)';
+          warn = '🛡️ KHU AN TOÀN: Hồi máu & Có thể Học Sơ Cứu!';
         }
 
         // Nhặt Hòm Tiếp Tế
@@ -1609,12 +1773,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           ps.dead = true;
           setGameOver(true);
         }
-        // Đồng bộ UI mỗi ~100ms (dùng floor)
         setHp(Math.round(ps.hp));
         setEnergy(Math.round(ps.energy));
         setScore(ps.score);
         setSurvivalSec(Math.floor(ps.time));
         setHazardMsg(warn);
+        setNearAction({ tree: nearTree, water: nearWater, safe: inSafeZone, swimming: isSwimming });
       }
 
       composer.render();
@@ -2007,15 +2171,73 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                     <div className="h-full bg-cyan-400" style={{ width: `${energy}%` }} />
                   </div>
                 </div>
-                <div className="text-[10px] text-slate-300">
-                  Trạm: <strong>{discoveredIds.length}/{EXPLORATION_CHECKPOINTS.length}</strong> • Hòm tiếp tế: Xanh lá/Cyan
+                <div className="text-[10px] text-slate-300 flex items-center justify-between">
+                  <span>Trạm: <strong>{discoveredIds.length}/{EXPLORATION_CHECKPOINTS.length}</strong></span>
+                  <span>🪵 Gỗ: <strong>{woodCount}</strong> · 🐟 Cá: <strong>{fishCount}</strong> · 🩹 Sơ cứu: <strong>{firstAidCount}</strong></span>
                 </div>
                 {hazardMsg && (
                   <div className="text-[10px] font-bold px-2 py-1 rounded bg-slate-900 border border-amber-400/40 text-amber-300">
                     {hazardMsg}
                   </div>
                 )}
+
+                {/* Nút Hành động Sinh Tồn theo vị trí */}
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {nearAction.tree && (
+                    <button
+                      onClick={handleChopTree}
+                      className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      🪓 Chặt Cây
+                    </button>
+                  )}
+                  {nearAction.water && (
+                    <button
+                      onClick={handleFish}
+                      className="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      🎣 Câu Cá
+                    </button>
+                  )}
+                  {nearAction.safe && (
+                    <button
+                      onClick={handleLearnFirstAid}
+                      className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      🩹 Học Sơ Cứu
+                    </button>
+                  )}
+                  {fishCount >= 1 && woodCount >= 1 && (
+                    <button
+                      onClick={handleCookFood}
+                      className="px-2 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      🔥 Nấu Cá (+40 HP)
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {actionToast && (
+                <div className="absolute top-16 left-1/2 -translate-x-1/2 bg-emerald-600 text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-lg z-30">
+                  {actionToast}
+                </div>
+              )}
+
+              {firstAidLesson && (
+                <div className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-slate-950/95 border-2 border-emerald-400 rounded-xl px-4 py-3 max-w-md w-[92%] text-xs text-white shadow-2xl z-30">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-300">🩹 BÀI HỌC SƠ CỨU (+30 HP): {firstAidLesson.title}</span>
+                    <button
+                      onClick={() => setFirstAidLesson(null)}
+                      className="text-slate-400 hover:text-white text-[11px] cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-200 mt-1.5 leading-relaxed">{firstAidLesson.steps}</p>
+                </div>
+              )}
 
               {gameOver && (
                 <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-30 flex items-center justify-center p-4">
