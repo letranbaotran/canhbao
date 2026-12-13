@@ -168,76 +168,7 @@ export const CommandCenterDashboard: React.FC = () => {
   });
 
   useEffect(() => {
-    // 1. Đồng hồ đếm giây sau gói tin gần nhất
-    const secondTimer = setInterval(() => {
-      setLiveJitter((prev) => ({
-        ...prev,
-        secondsSincePacket: prev.secondsSincePacket + 1,
-      }));
-    }, 1000);
-
-    // 2. Chu kỳ nhận gói tin vi mô cảm biến & vệ tinh (mỗi 3.5 giây)
-    const telemetryStreamTimer = setInterval(() => {
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-
-      // Chọn ngẫu nhiên 1 trường để biến thiên vi mô
-      const fields = ['wind', 'temp', 'humidity', 'smoke', 'turbidity', 'do', 'ph'] as const;
-      const targetField = fields[Math.floor(Math.random() * fields.length)];
-
-      setLiveJitter((prev) => {
-        const next = { ...prev };
-        next.lastChangedField = targetField;
-        next.lastSyncTime = timeStr;
-        next.packetCount = prev.packetCount + 1;
-        next.secondsSincePacket = 0;
-
-        // Sinh độ lệch nhẹ trong phạm vi tự nhiên an toàn
-        if (targetField === 'wind') {
-          // Gió dao động tự nhiên quanh -0.3 đến +0.4
-          const delta = Math.random() * 0.7 - 0.3;
-          next.wind = Number(Math.max(-0.6, Math.min(0.8, delta)).toFixed(1));
-        } else if (targetField === 'temp') {
-          // Nhiệt độ dao động ±0.2°C
-          const delta = Math.random() * 0.4 - 0.2;
-          next.temp = Number(delta.toFixed(1));
-        } else if (targetField === 'humidity') {
-          // Độ ẩm dao động ±1%
-          next.humidity = Math.floor(Math.random() * 3) - 1;
-        } else if (targetField === 'smoke') {
-          // Khói CO dao động ±1 ppm
-          next.smoke = Math.floor(Math.random() * 3) - 1;
-        } else if (targetField === 'turbidity') {
-          // Độ đục dao động ±0.15 NTU
-          const delta = Math.random() * 0.3 - 0.15;
-          next.turbidity = Number(delta.toFixed(1));
-        } else if (targetField === 'do') {
-          // Oxy DO dao động ±0.1 mg/L
-          const delta = Math.random() * 0.2 - 0.1;
-          next.do = Number(delta.toFixed(1));
-        } else if (targetField === 'ph') {
-          // pH dao động ±0.03
-          const delta = Math.random() * 0.06 - 0.03;
-          next.ph = Number(delta.toFixed(2));
-        }
-
-        return next;
-      });
-
-      // Tự tắt hiệu ứng highlight sau 1.2s
-      setTimeout(() => {
-        setLiveJitter((prev) => ({ ...prev, lastChangedField: '' }));
-      }, 1200);
-    }, 3500);
-
-    return () => {
-      clearInterval(secondTimer);
-      clearInterval(telemetryStreamTimer);
-    };
+    // Đã tắt chế độ LIVE 3.5s tự động cập nhật số liệu thời gian thực
   }, []);
 
   const activeVillageImpact = getVillageScenarioImpact(selectedVillage, hydraulicModel);
@@ -894,7 +825,7 @@ export const CommandCenterDashboard: React.FC = () => {
                       : 'bg-[#F0F6FF] text-[#0A4393]'
                   }`}
                 >
-                  LIVE
+                  TĨNH
                 </span>
               </button>
 
@@ -915,8 +846,8 @@ export const CommandCenterDashboard: React.FC = () => {
               <div className="flex items-center gap-2 text-xs font-bold font-mono text-[#0A4393]">
                 <Activity className="w-4 h-4 text-[#0A4393]" />
                 <span>SỐ LIỆU TỪ VỆ TINH NASA</span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800 font-mono">
-                  LIVE
+                <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-slate-100 text-slate-700 font-mono">
+                  TẮT LIVE
                 </span>
               </div>
             </div>
@@ -929,30 +860,22 @@ export const CommandCenterDashboard: React.FC = () => {
               className="bg-white border border-[#0A4393]/25 rounded-xl overflow-hidden shadow-lg flex-1 flex flex-col justify-between"
             >
               <div>
-                {/* THANH TRẠNG THÁI TRỰC TIẾP (LIVE HUD BAR): ĐÈN TÍN HIỆU VỆ TINH & GÓI TIN TELEMETRY */}
+                {/* THANH TRẠNG THÁI TĨNH: KHÔNG CẬP NHẬT THỜI GIAN THỰC */}
                 <div className="px-3 py-2 bg-gradient-to-r from-[#0A4393] via-[#0d55b8] to-[#0A4393] text-white flex items-center justify-between text-[11px] border-b border-[#0A4393]/30 select-none">
                   <div className="flex items-center gap-2">
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 shadow-sm"></span>
-                    </span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-300 shadow-sm"></span>
                     <span className="font-extrabold tracking-wide uppercase text-[10.5px]">
                       VỆ TINH NASA &amp; TRẠM IoT
                     </span>
-                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/30 text-emerald-200 text-[9px] font-bold border border-emerald-400/40 animate-pulse">
-                      LIVE 3.5s
+                    <span className="px-1.5 py-0.2 rounded bg-slate-500/35 text-slate-200 text-[9px] font-bold border border-slate-300/30">
+                      TẮT LIVE
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2 text-[10px] text-blue-100 font-mono">
-                    <div className="hidden xs:flex items-center gap-1 text-emerald-300">
-                      <Radio className="w-3 h-3 animate-pulse" />
-                      <span>Gói #{liveJitter.packetCount}</span>
-                    </div>
-                    <span className="text-white/40">•</span>
                     <div className="flex items-center gap-1">
                       <Clock className="w-3 h-3 text-blue-200" />
-                      <span className="text-white font-semibold">{liveJitter.secondsSincePacket}s trước</span>
+                      <span className="text-white font-semibold">Ổn định</span>
                     </div>
                   </div>
                 </div>

@@ -22,17 +22,14 @@ class RealtimeSyncManager {
   private myClientId: string = '';
   private syncCallbacks: Set<SyncCallback> = new Set();
   private statusCallbacks: Set<StatusCallback> = new Set();
-  private currentStatus: 'connected' | 'connecting' | 'disconnected' = 'connecting';
-  private currentBroker: string = 'EMQX Public WSS';
+  private currentStatus: 'connected' | 'connecting' | 'disconnected' = 'disconnected';
+  private currentBroker: string = 'Tắt đồng bộ Live';
   private readonly TOPIC = 'easupso/canhbao/v1/telemetry_sync';
 
   constructor() {
     if (typeof window !== 'undefined') {
       this.myClientId = 'easup_' + Math.random().toString(36).substring(2, 10);
-      this.initBroadcastChannel();
-      this.initStorageFallback();
-      this.initMqtt();
-      this.initMobileLifecycleListeners();
+      // Tắt chế độ Live / đồng bộ thời gian thực (MQTT, BroadcastChannel, Storage fallback)
     }
   }
 
@@ -72,18 +69,8 @@ class RealtimeSyncManager {
   }
 
   public checkAndReconnectMqtt() {
-    if (!this.client || !this.client.connected) {
-      this.updateStatus('connecting');
-      try {
-        if (this.client) {
-          this.client.reconnect();
-        } else {
-          this.initMqtt();
-        }
-      } catch {
-        this.initMqtt();
-      }
-    }
+    // Đã tắt chế độ Live thời gian thực
+    this.updateStatus('disconnected');
   }
 
   private initBroadcastChannel() {
@@ -195,47 +182,13 @@ class RealtimeSyncManager {
    * Phát lệnh đồng bộ toàn hệ thống đến tất cả các máy đang mở trang
    */
   public broadcastTelemetry(
-    data: IoTTelemetryData,
-    triggerSource: 'BUTTON_TEST' | 'SCENARIO_CLICK' | 'SLIDER_CHANGE' | 'RESET_NORMAL' | 'STOP_ALARM' = 'BUTTON_TEST',
-    scenarioName?: string,
-    scenarioId?: string,
-    action: 'SYNC' | 'STOP_ALL_ALERTS_SYSTEM_WIDE' = 'SYNC'
+    _data: IoTTelemetryData,
+    _triggerSource: 'BUTTON_TEST' | 'SCENARIO_CLICK' | 'SLIDER_CHANGE' | 'RESET_NORMAL' | 'STOP_ALARM' = 'BUTTON_TEST',
+    _scenarioName?: string,
+    _scenarioId?: string,
+    _action: 'SYNC' | 'STOP_ALL_ALERTS_SYSTEM_WIDE' = 'SYNC'
   ): boolean {
-    const message: SyncMessage = {
-      senderId: this.myClientId,
-      timestamp: Date.now(),
-      data,
-      scenarioName,
-      scenarioId,
-      action,
-      triggerSource,
-    };
-
-    // 1. Đồng bộ tức thì tới các tab trên cùng máy qua BroadcastChannel & localStorage Fallback (iOS Safari)
-    try {
-      this.broadcastChannel?.postMessage(message);
-    } catch {
-      // Ignored
-    }
-    try {
-      localStorage.setItem(
-        'easup_sync_fallback',
-        JSON.stringify({
-          senderId: this.myClientId,
-          timestamp: Date.now(),
-          data: message,
-        })
-      );
-    } catch {
-      // Ignored
-    }
-
-    // 2. Phát broadcast toàn cầu qua MQTT Broker over WSS
-    if (this.client && this.client.connected) {
-      this.client.publish(this.TOPIC, JSON.stringify(message), { qos: 1 });
-      return true;
-    }
-
+    // Đã tắt phát/nhận Live thời gian thực
     return false;
   }
 
