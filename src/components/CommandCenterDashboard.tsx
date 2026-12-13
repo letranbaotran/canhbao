@@ -7,6 +7,9 @@ import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
 import { EaSupChatbotWidget } from './EaSupChatbotWidget';
 import { EaSup3DTerrainModal } from './EaSup3DTerrainModal';
+import { HoThuong3DDamModal } from './HoThuong3DDamModal';
+import { HoHa3DWaterModal } from './HoHa3DWaterModal';
+import { LamNghiep3DFireModal } from './LamNghiep3DFireModal';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -63,7 +66,9 @@ import {
 
 export const CommandCenterDashboard: React.FC = () => {
   const [show3DModal, setShow3DModal] = useState<boolean>(false);
-  const [modal3DPreset, setModal3DPreset] = useState<'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST'>('ALL');
+  const [showHoThuong3D, setShowHoThuong3D] = useState<boolean>(false);
+  const [showHoHa3D, setShowHoHa3D] = useState<boolean>(false);
+  const [showLamNghiep3D, setShowLamNghiep3D] = useState<boolean>(false);
   const [telemetryTab, setTelemetryTab] = useState<'LIVE' | 'SIMULATOR'>('LIVE');
   const [currentUser, setCurrentUser] = useState<CurrentSessionUser>({
     email: '',
@@ -443,14 +448,11 @@ export const CommandCenterDashboard: React.FC = () => {
       {/* 2. Thanh Chỉ số Giám sát Trọng điểm Thời gian thực */}
       <header className="bg-white border-b border-[#0A4393]/20 px-2 sm:px-4 py-2 shadow-sm">
         <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2.5 text-xs font-mono">
-          {/* 1. Hồ Thượng (Bấm mở Mô hình 3D Game Đập & Xả lũ) */}
+          {/* 1. Hồ Thượng (Bấm mở Mô hình 3D Đập Thủy Lợi & Xả Lũ riêng biệt) */}
           <button
             type="button"
-            onClick={() => {
-              setModal3DPreset('DAM');
-              setShow3DModal(true);
-            }}
-            title="Nhấn để mở Mô hình 3D Game: Đập chính 3 cửa tràn & Xả lũ Hồ Thượng"
+            onClick={() => setShowHoThuong3D(true)}
+            title="Nhấn để mở Mô hình 3D Game: Đập Thủy Lợi & Xả Lũ Hồ Ea Súp Thượng"
             className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-110 active:scale-[0.98] ${
               isHoThuongRed
                 ? 'emergency-flash text-white'
@@ -471,14 +473,11 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           </button>
 
-          {/* 2. Hồ Hạ (Bấm mở Mô hình 3D Game Hồ Hạ & Hạ du 9 thôn) */}
+          {/* 2. Hồ Hạ (Bấm mở Mô hình 3D Bảo vệ Nguồn Nước & Tuần tra Hồ Hạ riêng biệt) */}
           <button
             type="button"
-            onClick={() => {
-              setModal3DPreset('DOWNSTREAM');
-              setShow3DModal(true);
-            }}
-            title="Nhấn để mở Mô hình 3D Game: Hồ Ea Súp Hạ & Vùng ngập hạ du 9 thôn"
+            onClick={() => setShowHoHa3D(true)}
+            title="Nhấn để mở Mô hình 3D Game: Hồ Ea Súp Hạ & Bảo vệ Nguồn Nước Sinh Hoạt"
             className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-95 active:scale-[0.98] ${
               isHoHaRed
                 ? 'emergency-flash text-white'
@@ -497,14 +496,11 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           </button>
 
-          {/* 3. Lâm Nghiệp (Bấm mở Mô hình 3D Game Cháy rừng TK-293) */}
+          {/* 3. Lâm Nghiệp (Bấm mở Mô hình 3D Rừng Khộp & Cháy Rừng TK-293 riêng biệt) */}
           <button
             type="button"
-            onClick={() => {
-              setModal3DPreset('FOREST');
-              setShow3DModal(true);
-            }}
-            title="Nhấn để mở Mô hình 3D Game: Đồi rừng khộp & Cháy rừng Tiểu khu 293"
+            onClick={() => setShowLamNghiep3D(true)}
+            title="Nhấn để mở Mô hình 3D Game: Rừng Khộp & Cảnh Báo Cháy Rừng TK-293"
             className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-110 active:scale-[0.98] ${
               isTk293Red
                 ? 'emergency-flash text-white'
@@ -526,10 +522,7 @@ export const CommandCenterDashboard: React.FC = () => {
           {/* 4. Nút mở Mô hình 3D Toàn lưu vực */}
           <button
             type="button"
-            onClick={() => {
-              setModal3DPreset('ALL');
-              setShow3DModal(true);
-            }}
+            onClick={() => setShow3DModal(true)}
             className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-[#0A4393]/40 bg-gradient-to-r from-[#0A4393] to-[#0E7490] hover:brightness-110 text-white transition-all min-w-0 shadow-xs cursor-pointer"
             title="Mở Mô hình 3D Địa hình & Thủy văn Lưu vực xã Ea Súp"
           >
@@ -1534,18 +1527,12 @@ export const CommandCenterDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Chatbot Trợ lý AI & Mô hình 3D Thủy văn Địa hình */}
-      <EaSupChatbotWidget
-        onOpen3DModel={() => {
-          setModal3DPreset('ALL');
-          setShow3DModal(true);
-        }}
-      />
-      <EaSup3DTerrainModal
-        isOpen={show3DModal}
-        onClose={() => setShow3DModal(false)}
-        initialPreset={modal3DPreset}
-      />
+      {/* Chatbot Trợ lý AI & 4 Mô hình 3D Game riêng biệt */}
+      <EaSupChatbotWidget onOpen3DModel={() => setShow3DModal(true)} />
+      <EaSup3DTerrainModal isOpen={show3DModal} onClose={() => setShow3DModal(false)} />
+      <HoThuong3DDamModal isOpen={showHoThuong3D} onClose={() => setShowHoThuong3D(false)} />
+      <HoHa3DWaterModal isOpen={showHoHa3D} onClose={() => setShowHoHa3D(false)} />
+      <LamNghiep3DFireModal isOpen={showLamNghiep3D} onClose={() => setShowLamNghiep3D(false)} />
 
       {/* 4. Footer Thông Tin Đề Tài */}
       <footer className="bg-[#0A4393] border-t border-[#083576] py-3.5 px-4 text-center text-xs text-white font-mono">
