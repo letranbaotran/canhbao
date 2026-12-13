@@ -7,6 +7,7 @@ import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
 import { EaSupChatbotWidget } from './EaSupChatbotWidget';
 import { EaSup3DTerrainModal } from './EaSup3DTerrainModal';
+import { SmartOperationsSuite } from './SmartOperationsSuite';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -1289,6 +1290,9 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Trung tâm Điều hành Ứng phó, AI Khói/Lửa & Nhật ký Sự cố (6 Chức năng + Tính năng thông minh) */}
+        <SmartOperationsSuite />
       </main>
 
       {/* MODAL NGUỒN DỮ LIỆU & KIỂM ĐỊNH KHOA HỌC */}
