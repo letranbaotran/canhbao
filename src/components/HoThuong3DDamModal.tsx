@@ -628,9 +628,6 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
             <div>
               <h2 className="font-bold text-sm sm:text-base flex items-center gap-2">
                 MÔ HÌNH 3D ĐẬP THỦY LỢI &amp; XẢ LŨ HỒ EA SÚP THƯỢNG
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 border border-cyan-300/40 inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> GLSL Water + HDR Bloom
-                </span>
               </h2>
               <p className="text-[11px] text-blue-100">
                 Đập chính 3 cửa van cung • Nước GLSL phản chiếu • Bọt nước mịn xả tràn • Mực nước {iotData.hoThuong.elevation.toFixed(2)}m
@@ -659,13 +656,6 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
               }`}
             >
               <CloudRain className="w-3.5 h-3.5" /> Mưa bão
-            </button>
-            <button
-              onClick={handleSnap}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-cyan-300 flex items-center gap-1 cursor-pointer"
-              title="Chụp ảnh 3D PNG"
-            >
-              <Camera className="w-3.5 h-3.5" /> Chụp 3D
             </button>
             <button onClick={onClose} className="p-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer">
               <X className="w-4 h-4" />

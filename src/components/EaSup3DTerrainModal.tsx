@@ -2193,27 +2193,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                   : 'Nắng ráo'}
               </span>
             </button>
-
-            <button
-              onClick={handleCapture3D}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-cyan-300 hover:bg-slate-700 flex items-center gap-1.5"
-              title="Chụp ảnh 3D PNG"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Chụp 3D</span>
-            </button>
-
-            <button
-              onClick={() => setAutoRotate((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition ${
-                autoRotate
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{autoRotate ? 'Dừng' : 'Xoay'}</span>
-            </button>
             <button
               onClick={() => applyCameraPreset('ALL')}
               className="p-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700"

@@ -449,9 +449,6 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
             <div>
               <h2 className="font-bold text-sm sm:text-base flex items-center gap-2">
                 MÔ HÌNH 3D HỒ EA SÚP HẠ &amp; BẢO VỆ NGUỒN NƯỚC SINH HOẠT
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-300/20 text-sky-100 border border-sky-200/40 inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> GLSL Water + HDR Bloom
-                </span>
               </h2>
               <p className="text-[11px] text-sky-100">
                 Nước GLSL phản chiếu • Tháp thu nước &amp; 2 bể lắng • Tàu tuần tra rẽ sóng • Cấm lồng bè
@@ -464,13 +461,6 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
               className="px-2.5 py-1 rounded-lg bg-slate-900/70 text-xs font-semibold border border-white/20 cursor-pointer"
             >
               {nightView ? 'Chế độ Ngày' : 'Tuần tra Đêm'}
-            </button>
-            <button
-              onClick={handleSnap}
-              className="px-2.5 py-1 rounded-lg bg-slate-900/70 text-xs font-semibold text-cyan-300 border border-white/20 flex items-center gap-1 cursor-pointer"
-              title="Chụp ảnh 3D PNG"
-            >
-              <Camera className="w-3.5 h-3.5" /> Chụp 3D
             </button>
             <button onClick={onClose} className="p-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer">
               <X className="w-4 h-4" />
