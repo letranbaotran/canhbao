@@ -994,39 +994,6 @@ export const CommandCenterDashboard: React.FC = () => {
                           {Math.round(iotData.tk293.humidity + (isTk293Red ? 0 : liveJitter.humidity))}%
                         </strong>
                       </div>
-
-                      <div>
-                        Khói CO:{' '}
-                        <strong
-                          className={`transition-all duration-300 px-1 py-0.5 rounded ${
-                            isTk293Red
-                              ? 'text-white font-black'
-                              : liveJitter.lastChangedField === 'smoke'
-                              ? 'live-highlight bg-emerald-100 text-emerald-800'
-                              : 'text-[#0A4393]'
-                          }`}
-                        >
-                          {Math.max(0, Math.round(iotData.tk293.smokeCo + (isTk293Red ? 0 : liveJitter.smoke)))} ppm
-                        </strong>
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <span>Gió:</span>
-                        <Wind
-                          className={`w-3.5 h-3.5 shrink-0 ${isTk293Red ? 'text-white' : 'text-[#0A4393]'} animate-spin-slow`}
-                        />
-                        <strong
-                          className={`transition-all duration-300 px-1 py-0.5 rounded ${
-                            isTk293Red
-                              ? 'text-white'
-                              : liveJitter.lastChangedField === 'wind'
-                              ? 'live-highlight bg-emerald-100 text-emerald-800'
-                              : 'text-[#0A4393]'
-                          }`}
-                        >
-                          {Math.max(0.5, Number((iotData.tk293.windSpeed + (isTk293Red ? 0 : liveJitter.wind)).toFixed(1)))} m/s
-                        </strong>
-                      </div>
                     </div>
                   </div>
 
@@ -1219,47 +1186,12 @@ export const CommandCenterDashboard: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className={`mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] ${isHoTrungChuyenRed ? 'text-rose-100' : 'text-slate-700'}`}>
-                      <div>
-                        Oxy hòa tan DO:{' '}
-                        <strong
-                          className={`transition-all duration-300 px-1 py-0.5 rounded ${
-                            iotData.hoTrungChuyen.dissolvedOxygen < 4.0
-                              ? 'text-white font-black'
-                              : liveJitter.lastChangedField === 'do'
-                              ? 'live-highlight bg-emerald-100 text-emerald-800'
-                              : 'text-[#0A4393]'
-                          }`}
-                        >
-                          {Math.max(2.0, Number((iotData.hoTrungChuyen.dissolvedOxygen + (isHoTrungChuyenRed ? 0 : liveJitter.do)).toFixed(1)))}{' '}
-                          mg/L
-                        </strong>
-                      </div>
-
-                      <div>
-                        Độ pH:{' '}
-                        <strong
-                          className={`transition-all duration-300 px-1 py-0.5 rounded ${
-                            isHoTrungChuyenRed
-                              ? 'text-white font-bold'
-                              : liveJitter.lastChangedField === 'ph'
-                              ? 'live-highlight bg-emerald-100 text-emerald-800'
-                              : 'text-[#0A4393]'
-                          }`}
-                        >
-                          {Number((iotData.hoTrungChuyen.ph + (isHoTrungChuyenRed ? 0 : liveJitter.ph)).toFixed(2))}
-                        </strong>
-                      </div>
-
+                    <div className={`mt-1.5 text-[11px] ${isHoTrungChuyenRed ? 'text-rose-100' : 'text-slate-700'}`}>
                       <div>
                         Nguy cơ ngập tràn:{' '}
                         <strong className={iotData.hoTrungChuyen.overflowRisk === 'Cao' ? 'text-white font-bold' : 'text-[#0A4393]'}>
                           {iotData.hoTrungChuyen.overflowRisk}
                         </strong>
-                      </div>
-
-                      <div>
-                        Bờ bao: <strong className={isHoTrungChuyenRed ? 'text-white' : 'text-[#0A4393]'}>{iotData.hoTrungChuyen.dykeStatus}</strong>
                       </div>
                     </div>
                   </div>
