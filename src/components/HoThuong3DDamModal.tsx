@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { X, Waves, Flame, Sun, Sunset, Moon, CloudRain, Sparkles, Droplets } from 'lucide-react';
+import { X, Waves, Flame, Sun, Sunset, Moon, CloudRain, Sparkles, Droplets, Camera } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
 interface HoThuong3DDamModalProps {
@@ -17,11 +17,35 @@ interface HoThuong3DDamModalProps {
 
 export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, onClose }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const { iotData, scenarioId, updateHoThuongElevation, applyMikeFloodScenario } =
     useTelemetryStore();
 
   const [timeOfDay, setTimeOfDay] = useState<'DAY' | 'SUNSET' | 'NIGHT'>('DAY');
   const [stormOn, setStormOn] = useState<boolean>(false);
+  const flyRef = useRef<{ active: boolean; pos: THREE.Vector3; look: THREE.Vector3 }>({
+    active: false,
+    pos: new THREE.Vector3(10.8, 7.6, 11.8),
+    look: new THREE.Vector3(0, 1.5, 0),
+  });
+
+  const flyTo = (mode: 'OVERVIEW' | 'GATES' | 'RESERVOIR') => {
+    if (mode === 'OVERVIEW') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(10.8, 7.6, 11.8), look: new THREE.Vector3(0, 1.5, 0) };
+    } else if (mode === 'GATES') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(2.8, 3.8, 6.2), look: new THREE.Vector3(0, 1.8, 0.5) };
+    } else {
+      flyRef.current = { active: true, pos: new THREE.Vector3(-8.5, 7.2, -9.2), look: new THREE.Vector3(0, 2.2, -4.5) };
+    }
+  };
+
+  const handleSnap = () => {
+    if (!rendererRef.current) return;
+    const a = document.createElement('a');
+    a.href = rendererRef.current.domElement.toDataURL('image/png');
+    a.download = `ho-thuong-3d-${Date.now()}.png`;
+    a.click();
+  };
 
   const stateRef = useRef({
     z: iotData.hoThuong.elevation,
@@ -49,7 +73,12 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
     const camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 160);
     camera.position.set(10.8, 7.6, 11.8);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
+    rendererRef.current = renderer;
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
@@ -73,6 +102,42 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.minDistance = 6;
     controls.maxDistance = 30;
+    controls.addEventListener('start', () => {
+      flyRef.current.active = false;
+    });
+
+    // Đám mây 3D & Vòng sóng bọt nước bể tiêu năng
+    const damClouds: { mesh: THREE.Group; baseX: number; sp: number }[] = [];
+    const cMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, roughness: 0.95 });
+    for (let i = 0; i < 4; i++) {
+      const cg = new THREE.Group();
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.7 + p * 0.15, 10, 10), cMat);
+        puff.position.set((p - 1) * 0.7, (p % 2) * 0.15, 0);
+        puff.scale.set(1.4, 0.55, 1.0);
+        cg.add(puff);
+      }
+      const bx = -8 + i * 5.2;
+      cg.position.set(bx, 8.2 + (i % 2) * 0.8, -5 + i * 3);
+      scene.add(cg);
+      damClouds.push({ mesh: cg, baseX: bx, sp: 0.3 + i * 0.08 });
+    }
+
+    const foamRings: THREE.Mesh[] = [];
+    const foamRingMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f7ff,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    [-1.85, 0, 1.85].forEach((fx) => {
+      const fr = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.75, 24), foamRingMat);
+      fr.rotation.x = -Math.PI / 2;
+      fr.position.set(fx, 0.25, 3.3);
+      scene.add(fr);
+      foamRings.push(fr);
+    });
 
     // Sky Dome Shader
     const skyUniforms = {
@@ -468,6 +533,26 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
       }
       sAttr.needsUpdate = true;
 
+      // Mây trôi & Vòng bọt nước tại chân dốc tràn
+      damClouds.forEach((c) => {
+        c.mesh.position.x = ((c.baseX + t * c.sp + 12) % 24) - 12;
+      });
+      foamRings.forEach((fr, idx) => {
+        const active = idx < openCount && s.q > 0;
+        fr.visible = active;
+        if (active) {
+          const ph = ((t * 1.4 + idx * 0.3) % 1);
+          fr.position.y = downWater.position.y + 0.04;
+          fr.scale.setScalar(0.6 + ph * (1.2 + qNorm * 1.4));
+        }
+      });
+
+      if (flyRef.current.active) {
+        camera.position.lerp(flyRef.current.pos, 0.08);
+        controls.target.lerp(flyRef.current.look, 0.08);
+        if (camera.position.distanceTo(flyRef.current.pos) < 0.08) flyRef.current.active = false;
+      }
+
       controls.update();
       composer.render();
     };
@@ -537,6 +622,13 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
             >
               <CloudRain className="w-3.5 h-3.5" /> Mưa bão
             </button>
+            <button
+              onClick={handleSnap}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-cyan-300 flex items-center gap-1 cursor-pointer"
+              title="Chụp ảnh 3D PNG"
+            >
+              <Camera className="w-3.5 h-3.5" /> Chụp 3D
+            </button>
             <button onClick={onClose} className="p-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer">
               <X className="w-4 h-4" />
             </button>
@@ -545,6 +637,21 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
 
         <div className="relative flex-1 min-h-[380px] sm:min-h-[470px] bg-slate-950">
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+          <div className="absolute top-3 right-3 flex gap-1.5">
+            {[
+              { id: 'OVERVIEW', label: 'Toàn cảnh Đập' },
+              { id: 'GATES', label: '3 Cửa tràn' },
+              { id: 'RESERVOIR', label: 'Hồ Thượng lưu' },
+            ].map((v) => (
+              <button
+                key={v.id}
+                onClick={() => flyTo(v.id as 'OVERVIEW' | 'GATES' | 'RESERVOIR')}
+                className="px-2.5 py-1 rounded-lg bg-slate-900/85 hover:bg-cyan-500 hover:text-slate-950 text-slate-200 border border-cyan-500/35 text-[11px] font-semibold cursor-pointer transition"
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
           <div className="absolute top-3 left-3 bg-slate-900/85 border border-cyan-500/40 rounded-xl px-3 py-2 text-[11px] text-slate-200 space-y-1">
             <div className="font-bold text-cyan-300">TRẠNG THÁI ĐẬP HỒ THƯỢNG</div>
             <div>Cao trình (Z): <strong className="text-white">{iotData.hoThuong.elevation.toFixed(2)} m</strong></div>

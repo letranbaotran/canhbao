@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { X, Flame, Trees, Sparkles, Sun, Sunset, Moon } from 'lucide-react';
+import { X, Flame, Trees, Sparkles, Sun, Sunset, Moon, Camera } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
 interface LamNghiep3DFireModalProps {
@@ -34,8 +34,32 @@ function createSoftSpriteTexture(innerColor: string, midColor: string, outerColo
 
 export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOpen, onClose }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const { iotData, setIotData } = useTelemetryStore();
   const [timeOfDay, setTimeOfDay] = useState<'DAY' | 'SUNSET' | 'NIGHT'>('SUNSET');
+  const flyRef = useRef<{ active: boolean; pos: THREE.Vector3; look: THREE.Vector3 }>({
+    active: false,
+    pos: new THREE.Vector3(8.6, 5.8, 9.6),
+    look: new THREE.Vector3(1.2, 1.4, 0.8),
+  });
+
+  const flyTo = (mode: 'ALL' | 'FIRE' | 'TOWER') => {
+    if (mode === 'ALL') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(8.6, 5.8, 9.6), look: new THREE.Vector3(1.2, 1.4, 0.8) };
+    } else if (mode === 'FIRE') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(4.2, 3.2, 4.0), look: new THREE.Vector3(1.5, 1.8, 1.0) };
+    } else {
+      flyRef.current = { active: true, pos: new THREE.Vector3(-5.8, 5.0, 2.2), look: new THREE.Vector3(-2.4, 2.6, -1.6) };
+    }
+  };
+
+  const handleSnap = () => {
+    if (!rendererRef.current) return;
+    const a = document.createElement('a');
+    a.href = rendererRef.current.domElement.toDataURL('image/png');
+    a.download = `tk293-3d-${Date.now()}.png`;
+    a.click();
+  };
 
   const stateRef = useRef({
     temp: iotData.tk293.temperature,
@@ -63,7 +87,12 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     const camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 160);
     camera.position.set(8.6, 5.8, 9.6);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
+    rendererRef.current = renderer;
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
@@ -87,6 +116,9 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.minDistance = 4.5;
     controls.maxDistance = 24;
+    controls.addEventListener('start', () => {
+      flyRef.current.active = false;
+    });
 
     // Bầu trời Sky Dome Shader
     const skyUniforms = {
@@ -567,6 +599,12 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
         dAttr.needsUpdate = true;
       }
 
+      if (flyRef.current.active) {
+        camera.position.lerp(flyRef.current.pos, 0.08);
+        controls.target.lerp(flyRef.current.look, 0.08);
+        if (camera.position.distanceTo(flyRef.current.pos) < 0.08) flyRef.current.active = false;
+      }
+
       controls.update();
       composer.render();
     };
@@ -627,6 +665,13 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
                 </button>
               ))}
             </div>
+            <button
+              onClick={handleSnap}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-orange-200 flex items-center gap-1 cursor-pointer"
+              title="Chụp ảnh 3D PNG"
+            >
+              <Camera className="w-3.5 h-3.5" /> Chụp 3D
+            </button>
             <button onClick={onClose} className="p-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer">
               <X className="w-4 h-4" />
             </button>
@@ -635,6 +680,21 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
 
         <div className="relative flex-1 min-h-[380px] sm:min-h-[470px] bg-slate-950">
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+          <div className="absolute top-3 right-3 flex gap-1.5">
+            {[
+              { id: 'ALL', label: 'Toàn cảnh TK-293' },
+              { id: 'FIRE', label: 'Cận cảnh Đám cháy' },
+              { id: 'TOWER', label: 'Chòi canh Kiểm lâm' },
+            ].map((v) => (
+              <button
+                key={v.id}
+                onClick={() => flyTo(v.id as 'ALL' | 'FIRE' | 'TOWER')}
+                className="px-2.5 py-1 rounded-lg bg-slate-900/85 hover:bg-orange-500 hover:text-slate-950 text-slate-200 border border-orange-400/35 text-[11px] font-semibold cursor-pointer transition"
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
           <div className="absolute top-3 left-3 bg-slate-900/85 border border-orange-400/40 rounded-xl px-3 py-2 text-[11px] text-slate-200 space-y-1">
             <div className="font-bold text-orange-300">CẢM BIẾN LÂM NGHIỆP TK-293</div>
             <div>Nhiệt độ: <strong className={isRed ? 'text-rose-400' : 'text-amber-300'}>{iotData.tk293.temperature.toFixed(1)}°C</strong></div>

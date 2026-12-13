@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { X, ShieldCheck, AlertTriangle, Sparkles, Droplets } from 'lucide-react';
+import { X, ShieldCheck, AlertTriangle, Sparkles, Droplets, Camera } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
 interface HoHa3DWaterModalProps {
@@ -17,8 +17,32 @@ interface HoHa3DWaterModalProps {
 
 export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onClose }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const { iotData, setIotData } = useTelemetryStore();
   const [nightView, setNightView] = useState<boolean>(false);
+  const flyRef = useRef<{ active: boolean; pos: THREE.Vector3; look: THREE.Vector3 }>({
+    active: false,
+    pos: new THREE.Vector3(9.2, 7.2, 10.6),
+    look: new THREE.Vector3(0, 0.8, 0),
+  });
+
+  const flyTo = (mode: 'ALL' | 'TOWER' | 'PLANT') => {
+    if (mode === 'ALL') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(9.2, 7.2, 10.6), look: new THREE.Vector3(0, 0.8, 0) };
+    } else if (mode === 'TOWER') {
+      flyRef.current = { active: true, pos: new THREE.Vector3(3.8, 3.6, 4.4), look: new THREE.Vector3(0, 1.3, 0) };
+    } else {
+      flyRef.current = { active: true, pos: new THREE.Vector3(4.5, 4.0, -2.5), look: new THREE.Vector3(0, 0.9, -7.0) };
+    }
+  };
+
+  const handleSnap = () => {
+    if (!rendererRef.current) return;
+    const a = document.createElement('a');
+    a.href = rendererRef.current.domElement.toDataURL('image/png');
+    a.download = `ho-ha-3d-${Date.now()}.png`;
+    a.click();
+  };
 
   const stateRef = useRef({
     illegalCages: iotData.hoHa.illegalCages,
@@ -46,7 +70,12 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     const camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 150);
     camera.position.set(9.2, 7.2, 10.6);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
+    rendererRef.current = renderer;
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
@@ -68,6 +97,9 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI * 0.47;
+    controls.addEventListener('start', () => {
+      flyRef.current.active = false;
+    });
 
     // Sky Dome Shader
     const skyUniforms = {
@@ -214,6 +246,32 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     windowStrip.position.set(0, 0.95, -6.18);
     scene.add(windowStrip);
 
+    // Tấm pin năng lượng mặt trời trên mái Trạm xử lý nước
+    const solarMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.2,
+      metalness: 0.8,
+      roughness: 0.2,
+    });
+    const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.06, 1.1), solarMat);
+    solarPanel.position.set(0, 1.52, -7.0);
+    solarPanel.rotation.x = 0.2;
+    scene.add(solarPanel);
+
+    // Vòng sóng nước lan tỏa quanh Tháp thu nước
+    const rippleMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const rippleRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.08, 36), rippleMat);
+    rippleRing.rotation.x = -Math.PI / 2;
+    rippleRing.position.set(0, 0.2, 0);
+    scene.add(rippleRing);
+
     [-2.2, 2.2].forEach((tx) => {
       const tank = new THREE.Mesh(
         new THREE.CylinderGeometry(0.85, 0.85, 0.75, 24),
@@ -339,6 +397,16 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
       cageGroup.visible = s.illegalCages > 0;
       cageBeaconMat.emissiveIntensity = 1.6 + Math.sin(t * 9) * 1.4;
 
+      const rPhase = (t * 0.5) % 1;
+      rippleRing.scale.setScalar(1.0 + rPhase * 1.8);
+      rippleMat.opacity = (1 - rPhase) * 0.45;
+
+      if (flyRef.current.active) {
+        camera.position.lerp(flyRef.current.pos, 0.08);
+        controls.target.lerp(flyRef.current.look, 0.08);
+        if (camera.position.distanceTo(flyRef.current.pos) < 0.08) flyRef.current.active = false;
+      }
+
       controls.update();
       composer.render();
     };
@@ -387,6 +455,13 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
             >
               {nightView ? 'Chế độ Ngày' : 'Tuần tra Đêm'}
             </button>
+            <button
+              onClick={handleSnap}
+              className="px-2.5 py-1 rounded-lg bg-slate-900/70 text-xs font-semibold text-cyan-300 border border-white/20 flex items-center gap-1 cursor-pointer"
+              title="Chụp ảnh 3D PNG"
+            >
+              <Camera className="w-3.5 h-3.5" /> Chụp 3D
+            </button>
             <button onClick={onClose} className="p-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer">
               <X className="w-4 h-4" />
             </button>
@@ -395,6 +470,21 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
 
         <div className="relative flex-1 min-h-[380px] sm:min-h-[470px] bg-slate-950">
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+          <div className="absolute top-3 right-3 flex gap-1.5">
+            {[
+              { id: 'ALL', label: 'Toàn cảnh Hồ Hạ' },
+              { id: 'TOWER', label: 'Tháp thu nước' },
+              { id: 'PLANT', label: 'Trạm xử lý nước' },
+            ].map((v) => (
+              <button
+                key={v.id}
+                onClick={() => flyTo(v.id as 'ALL' | 'TOWER' | 'PLANT')}
+                className="px-2.5 py-1 rounded-lg bg-slate-900/85 hover:bg-sky-500 hover:text-slate-950 text-slate-200 border border-sky-400/35 text-[11px] font-semibold cursor-pointer transition"
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
           <div className="absolute top-3 left-3 bg-slate-900/85 border border-sky-400/40 rounded-xl px-3 py-2 text-[11px] text-slate-200 space-y-1">
             <div className="font-bold text-sky-300">GIÁM SÁT NGUỒN NƯỚC HỒ HẠ</div>
             <div>Cao trình: <strong className="text-white">{iotData.hoHa.elevation.toFixed(2)} m</strong></div>
