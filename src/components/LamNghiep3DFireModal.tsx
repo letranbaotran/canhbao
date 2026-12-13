@@ -74,8 +74,9 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     container.appendChild(renderer.domElement);
 
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.65, 0.78);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.5, 0.58, 0.84);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -167,9 +168,33 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     }
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
+    // Texture Bump địa hình vi mô (256x256) tạo độ sần sắc nét cho đất rừng & đường băng cản lửa
+    const fBumpCanvas = document.createElement('canvas');
+    fBumpCanvas.width = 256;
+    fBumpCanvas.height = 256;
+    const fbCtx = fBumpCanvas.getContext('2d')!;
+    const fbImg = fbCtx.createImageData(256, 256);
+    for (let i = 0; i < fbImg.data.length; i += 4) {
+      const v = 90 + Math.floor(Math.random() * 120);
+      fbImg.data[i] = v;
+      fbImg.data[i + 1] = v;
+      fbImg.data[i + 2] = v;
+      fbImg.data[i + 3] = 255;
+    }
+    fbCtx.putImageData(fbImg, 0, 0);
+    const fBumpTex = new THREE.CanvasTexture(fBumpCanvas);
+    fBumpTex.wrapS = THREE.RepeatWrapping;
+    fBumpTex.wrapT = THREE.RepeatWrapping;
+    fBumpTex.repeat.set(14, 14);
+
     const terrain = new THREE.Mesh(
       terrainGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        bumpMap: fBumpTex,
+        bumpScale: 0.09,
+        roughness: 0.9,
+      })
     );
     terrain.receiveShadow = true;
     scene.add(terrain);

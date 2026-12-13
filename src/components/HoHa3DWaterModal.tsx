@@ -56,6 +56,7 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     container.appendChild(renderer.domElement);
 
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.5, 0.85);
     composer.addPass(bloom);

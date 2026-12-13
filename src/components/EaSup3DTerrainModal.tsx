@@ -235,12 +235,13 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Post-processing Composer với UnrealBloomPass
+    // Post-processing Composer với UnrealBloomPass (HiDPI sắc nét)
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
 
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.55, 0.88);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.5, 0.86);
     composer.addPass(bloomPass);
 
     const outputPass = new OutputPass();
@@ -377,10 +378,31 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
+    // Texture Bump địa hình vi mô (256x256) tạo độ sần sắc nét như Unreal Engine
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = 256;
+    bumpCanvas.height = 256;
+    const bCtx = bumpCanvas.getContext('2d')!;
+    const bImg = bCtx.createImageData(256, 256);
+    for (let i = 0; i < bImg.data.length; i += 4) {
+      const v = 95 + Math.floor(Math.random() * 110);
+      bImg.data[i] = v;
+      bImg.data[i + 1] = v;
+      bImg.data[i + 2] = v;
+      bImg.data[i + 3] = 255;
+    }
+    bCtx.putImageData(bImg, 0, 0);
+    const terrainBumpTex = new THREE.CanvasTexture(bumpCanvas);
+    terrainBumpTex.wrapS = THREE.RepeatWrapping;
+    terrainBumpTex.wrapT = THREE.RepeatWrapping;
+    terrainBumpTex.repeat.set(16, 16);
+
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.04,
+      bumpMap: terrainBumpTex,
+      bumpScale: 0.08,
+      roughness: 0.86,
+      metalness: 0.05,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
@@ -580,6 +602,24 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const damBeacon2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), damBeaconMat);
     damBeacon2.position.set(0, 1.58, 1.45);
     damGroup.add(damBeacon2);
+
+    // Đèn đường dọc mặt đập chính (sáng rực vào buổi Chiều/Đêm)
+    const damLampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3b0,
+      emissive: 0xffb703,
+      emissiveIntensity: 1.8,
+    });
+    [-2.2, -1.3, -0.4, 0.4, 1.3, 2.2].forEach((lz) => {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6),
+        darkConcreteMat
+      );
+      pole.position.set(0.45, 1.32, lz);
+      damGroup.add(pole);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), damLampMat);
+      lamp.position.set(0.45, 1.54, lz);
+      damGroup.add(lamp);
+    });
 
     // Helper tạo texture hạt mềm chuẩn game
     const makeSoftTex = (c0: string, c1: string, c2: string) => {
