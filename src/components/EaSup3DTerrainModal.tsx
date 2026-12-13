@@ -3,6 +3,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   X,
   RotateCcw,
@@ -16,6 +20,8 @@ import {
   Sunset,
   Moon,
   Sparkles,
+  CloudRain,
+  Camera,
 } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
@@ -26,13 +32,13 @@ interface EaSup3DTerrainModalProps {
 
 type CameraPreset = 'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST';
 type TimeOfDay = 'DAY' | 'SUNSET' | 'NIGHT';
+type WeatherMode = 'AUTO' | 'CLEAR' | 'STORM';
 
 interface HudLabelItem {
   id: string;
   title: string;
   subtitle: string;
   worldPos: THREE.Vector3;
-  tone: 'cyan' | 'amber' | 'red' | 'emerald';
 }
 
 // Hàm tính cao độ địa hình chuẩn hóa Ea Súp (khớp hướng Đông-Nam -> Tây-Bắc)
@@ -84,7 +90,7 @@ function sampleTerrainHeight(x: number, z: number): number {
     h += Math.pow(Math.max(0, 1.2 - dSouthEastRidge), 1.4) * 2.0;
   }
 
-  // Gợn địa hình tự nhiên đa tầng (FBM-like)
+  // Gợn địa hình tự nhiên đa tầng
   h += Math.sin(x * 0.72 + z * 0.45) * 0.14;
   h += Math.cos(x * 1.55 - z * 1.25) * 0.065;
   h += Math.sin(x * 3.1 + z * 2.7) * 0.025;
@@ -94,6 +100,7 @@ function sampleTerrainHeight(x: number, z: number): number {
 
 export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen, onClose }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const { iotData, hydraulicModel, scenarioId, updateHoThuongElevation, applyMikeFloodScenario } =
@@ -101,9 +108,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
 
   const [activePreset, setActivePreset] = useState<CameraPreset>('ALL');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('DAY');
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>('AUTO');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
 
-  // Refs để đồng bộ state React vào vòng lặp 60fps của Three.js mà không rebuild scene
   const simStateRef = useRef({
     hoThuongZ: iotData.hoThuong.elevation,
     dischargeQ: iotData.hoThuong.discharge,
@@ -117,6 +124,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     scenarioId,
     autoRotate,
     timeOfDay,
+    weatherMode,
   });
 
   simStateRef.current = {
@@ -132,16 +140,16 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     scenarioId,
     autoRotate,
     timeOfDay,
+    weatherMode,
   };
 
-  // Camera fly-to target ref
   const cameraFlyRef = useRef<{
     active: boolean;
     targetPos: THREE.Vector3;
     targetLook: THREE.Vector3;
   }>({
     active: false,
-    targetPos: new THREE.Vector3(-14.5, 13.5, 16.5),
+    targetPos: new THREE.Vector3(-14.5, 13.2, 16.2),
     targetLook: new THREE.Vector3(0.5, 0.4, -0.5),
   });
 
@@ -151,28 +159,38 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     if (preset === 'ALL') {
       cameraFlyRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(-14.5, 13.5, 16.5),
+        targetPos: new THREE.Vector3(-14.5, 13.2, 16.2),
         targetLook: new THREE.Vector3(0.5, 0.4, -0.5),
       };
     } else if (preset === 'DAM') {
       cameraFlyRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(-3.8, 5.8, 7.6),
-        targetLook: new THREE.Vector3(2.8, 0.7, 0.4),
+        targetPos: new THREE.Vector3(-3.6, 5.5, 7.2),
+        targetLook: new THREE.Vector3(2.6, 0.7, 0.4),
       };
     } else if (preset === 'DOWNSTREAM') {
       cameraFlyRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(-13.8, 8.2, 5.2),
-        targetLook: new THREE.Vector3(-5.0, 0.2, -4.0),
+        targetPos: new THREE.Vector3(-13.5, 7.8, 5.0),
+        targetLook: new THREE.Vector3(-4.8, 0.2, -3.8),
       };
     } else if (preset === 'FOREST') {
       cameraFlyRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(5.6, 8.2, 16.2),
+        targetPos: new THREE.Vector3(5.6, 8.0, 15.8),
         targetLook: new THREE.Vector3(-2.0, 1.3, 7.2),
       };
     }
+  };
+
+  const handleCapture3D = () => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const dataUrl = renderer.domElement.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `ea-sup-3d-${Date.now()}.png`;
+    a.click();
   };
 
   useEffect(() => {
@@ -180,28 +198,42 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     const container = mountRef.current;
     if (!container) return;
 
-    // 1. Khởi tạo Scene, Camera, Renderer (chuẩn ToneMapping game)
+    // 1. Scene, Camera, WebGLRenderer + Post-Processing UnrealBloomPass
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x162638, 0.015);
+    scene.fog = new THREE.FogExp2(0x162638, 0.014);
 
     const width = container.clientWidth || 1000;
     const height = container.clientHeight || 620;
 
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.2, 160);
-    camera.position.set(-14.5, 13.5, 16.5);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.2, 180);
+    camera.position.set(-14.5, 13.2, 16.2);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.12;
+    rendererRef.current = renderer;
+
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    // Post-processing Composer với UnrealBloomPass
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.55, 0.88);
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0.5, 0.4, -0.5);
@@ -209,8 +241,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI * 0.465;
     controls.minPolarAngle = 0.16;
-    controls.minDistance = 7.5;
-    controls.maxDistance = 40;
+    controls.minDistance = 7.0;
+    controls.maxDistance = 42;
     controls.update();
 
     const cancelFly = () => {
@@ -218,16 +250,17 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     };
     controls.addEventListener('start', cancelFly);
 
-    // 2. Bầu trời Sky Dome Shader (mặt trời + mây + chuyển sắc ngày/hoàng hôn/đêm)
+    // 2. Bầu trời Sky Dome Shader
     const skyUniforms = {
       uTopColor: { value: new THREE.Color(0x1e64b8) },
       uHorizonColor: { value: new THREE.Color(0x88c5ee) },
       uSunDir: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() },
       uSunColor: { value: new THREE.Color(0xfff1c9) },
       uTime: { value: 0 },
+      uStorm: { value: 0 },
     };
 
-    const skyGeo = new THREE.SphereGeometry(85, 32, 24);
+    const skyGeo = new THREE.SphereGeometry(90, 32, 24);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -246,27 +279,27 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
         uniform float uTime;
+        uniform float uStorm;
         varying vec3 vWorldPos;
         void main() {
           vec3 dir = normalize(vWorldPos);
           float h = clamp(dir.y * 1.15, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.62));
           float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-          col += uSunColor * pow(sunAmt, 14.0) * 0.35;
-          col += uSunColor * smoothstep(0.9965, 0.9994, sunAmt) * 1.5;
-          // Mây nhẹ trôi trên nền trời
+          col += uSunColor * pow(sunAmt, 14.0) * 0.35 * (1.0 - uStorm * 0.75);
+          col += uSunColor * smoothstep(0.9965, 0.9994, sunAmt) * 1.8 * (1.0 - uStorm * 0.85);
           float cloud = sin(dir.x * 6.0 + uTime * 0.08) * cos(dir.z * 5.0 - uTime * 0.05);
           cloud += sin(dir.x * 13.0 - uTime * 0.12) * 0.4;
-          float cloudMask = smoothstep(0.35, 1.1, cloud) * smoothstep(0.04, 0.28, dir.y) * 0.16;
-          col = mix(col, vec3(1.0, 0.98, 0.95), cloudMask);
+          float cloudMask = smoothstep(0.32, 1.05, cloud) * smoothstep(0.04, 0.28, dir.y) * (0.18 + uStorm * 0.28);
+          vec3 cloudCol = mix(vec3(1.0, 0.98, 0.95), vec3(0.24, 0.28, 0.36), uStorm);
+          col = mix(col, cloudCol, cloudMask);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-    scene.add(skyMesh);
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // 3. Hệ thống ánh sáng game (Sun DirectionalLight + HemisphereLight + Rim Light)
+    // 3. Ánh sáng PBR + Sấm chớp
     const hemiLight = new THREE.HemisphereLight(0xbbe2ff, 0x2c3b24, 0.82);
     scene.add(hemiLight);
 
@@ -288,7 +321,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     rimLight.position.set(-14, 10, 14);
     scene.add(rimLight);
 
-    // 4. Địa hình 3D độ phân giải cao (150x150) + Tô màu sinh thái PBR
+    const lightningLight = new THREE.PointLight(0xcbe8ff, 0, 50);
+    lightningLight.position.set(-3, 14, -2);
+    scene.add(lightningLight);
+
+    // 4. Địa hình 3D độ phân giải cao (150x150) + Thành cắt địa tầng
     const TERRAIN_SIZE = 22;
     const SEG = 150;
     const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
@@ -304,25 +341,19 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       const vy = sampleTerrainHeight(vx, vz);
       posAttr.setY(i, vy);
 
-      // Tính độ dốc cục bộ để pha màu đá/đất đỏ bazan vs thảm cỏ/rừng xanh
       const hx = sampleTerrainHeight(vx + 0.18, vz);
       const hz = sampleTerrainHeight(vx, vz + 0.18);
       const slope = Math.hypot(hx - vy, hz - vy) / 0.18;
 
       if (vy < -0.15) {
-        // Lòng hồ sâu: bùn cát sẫm
         tmpColor.setRGB(0.14, 0.21, 0.19);
       } else if (vy < 0.25) {
-        // Bờ suối / bán ngập: đất phù sa vàng nâu
         tmpColor.setRGB(0.38, 0.34, 0.23);
       } else if (slope > 0.65) {
-        // Vách dốc: đất đỏ bazan / đá núi Tây Nguyên
         tmpColor.setRGB(0.39, 0.27, 0.19);
       } else if (vy > 1.25) {
-        // Đồi rừng khộp TK-293 xanh thẫm
         tmpColor.setRGB(0.12, 0.34, 0.17);
       } else {
-        // Đồng bằng & thảm thực vật hạ du xanh tươi
         const mixG = 0.38 + Math.sin(vx * 0.9 + vz * 0.7) * 0.05;
         tmpColor.setRGB(0.20, mixG, 0.19);
       }
@@ -339,14 +370,13 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       vertexColors: true,
       roughness: 0.88,
       metalness: 0.04,
-      flatShading: false,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = true;
     scene.add(terrainMesh);
 
-    // Thành cắt địa tầng 3D (Diorama cutaway skirt) bao quanh 4 cạnh
+    // Thành cắt địa tầng 3D
     const BASE_BOTTOM = -1.65;
     const skirtVertices: number[] = [];
     const skirtColors: number[] = [];
@@ -355,27 +385,23 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     const pushSkirtQuad = (x1: number, z1: number, x2: number, z2: number) => {
       const y1 = sampleTerrainHeight(x1, z1);
       const y2 = sampleTerrainHeight(x2, z2);
-      // 2 triangles
       skirtVertices.push(
         x1, y1, z1, x1, BASE_BOTTOM, z1, x2, y2, z2,
         x2, y2, z2, x1, BASE_BOTTOM, z1, x2, BASE_BOTTOM, z2
       );
       const topC = [0.24, 0.19, 0.15];
       const botC = [0.07, 0.09, 0.13];
-      skirtColors.push(
-        ...topC, ...botC, ...topC,
-        ...topC, ...botC, ...botC
-      );
+      skirtColors.push(...topC, ...botC, ...topC, ...topC, ...botC, ...botC);
     };
 
     const step = TERRAIN_SIZE / SEG;
     for (let i = 0; i < SEG; i++) {
       const a = -half + i * step;
       const b = a + step;
-      pushSkirtQuad(a, half, b, half); // Nam
-      pushSkirtQuad(b, -half, a, -half); // Bắc
-      pushSkirtQuad(half, b, half, a); // Đông
-      pushSkirtQuad(-half, a, -half, b); // Tây
+      pushSkirtQuad(a, half, b, half);
+      pushSkirtQuad(b, -half, a, -half);
+      pushSkirtQuad(half, b, half, a);
+      pushSkirtQuad(-half, a, -half, b);
     }
 
     const skirtGeo = new THREE.BufferGeometry();
@@ -387,28 +413,25 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       roughness: 0.92,
       metalness: 0.08,
     });
-    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-    scene.add(skirtMesh);
+    scene.add(new THREE.Mesh(skirtGeo, skirtMat));
 
-    // Đế sa bàn kim loại tối màu bên dưới
     const plinthGeo = new THREE.BoxGeometry(TERRAIN_SIZE + 0.5, 0.35, TERRAIN_SIZE + 0.5);
     const plinthMat = new THREE.MeshStandardMaterial({
       color: 0x0b1322,
-      roughness: 0.4,
-      metalness: 0.65,
+      roughness: 0.38,
+      metalness: 0.68,
     });
     const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
     plinthMesh.position.y = BASE_BOTTOM - 0.18;
     scene.add(plinthMesh);
 
-    // 5. Mặt nước GLSL động (Hồ Thượng + Hạ du) với sóng, Fresnel, ánh nắng lấp lánh
+    // 5. Mặt nước GLSL động
     const waterUniforms = {
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() },
       uDeepColor: { value: new THREE.Color(0x064e6e) },
       uShallowColor: { value: new THREE.Color(0x18a2c8) },
       uFoamColor: { value: new THREE.Color(0xe6f8ff) },
-      uOpacity: { value: 0.84 },
     };
 
     const createWaterMaterial = () =>
@@ -435,7 +458,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
             vWave = w1 + w2;
             vec4 wp = modelMatrix * vec4(p, 1.0);
             vWorldPos = wp.xyz;
-            // Normal xấp xỉ cho gợn sóng phản chiếu ánh nắng
             float dx = cos(p.x * 2.2 + uTime * 2.1) * 0.055;
             float dz = -sin(p.z * 1.9 - uTime * 1.6) * 0.048;
             vNormal = normalize(vec3(-dx, 1.0, -dz));
@@ -461,7 +483,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
             vec3 col = mix(baseCol, skyRefl, fresnel * 0.55);
             vec3 H = normalize(L + V);
             float spec = pow(max(dot(N, H), 0.0), 96.0);
-            col += vec3(1.0, 0.96, 0.86) * spec * 1.25;
+            col += vec3(1.0, 0.96, 0.86) * spec * 1.35;
             float foam = smoothstep(0.022, 0.036, vWave);
             col = mix(col, uFoamColor, foam * 0.35);
             gl_FragColor = vec4(col, uOpacity);
@@ -469,7 +491,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         `,
       });
 
-    // Mặt nước Hồ Ea Súp Thượng (chỉ nằm phía Đông đập x >= 2.8)
     const upperWaterGeo = new THREE.PlaneGeometry(8.2, 9.6, 48, 48);
     upperWaterGeo.rotateX(-Math.PI / 2);
     const upperWaterMat = createWaterMaterial();
@@ -477,7 +498,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     upperWaterMesh.position.set(6.9, 0.45, 0.9);
     scene.add(upperWaterMesh);
 
-    // Mặt nước Hạ du & Hồ Hạ & Hồ Trung Chuyển (phía Tây đập x <= 2.3)
     const lowerWaterGeo = new THREE.PlaneGeometry(13.2, 16.5, 64, 64);
     lowerWaterGeo.rotateX(-Math.PI / 2);
     const lowerWaterMat = createWaterMaterial();
@@ -485,7 +505,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     lowerWaterMesh.position.set(-4.3, 0.12, -2.6);
     scene.add(lowerWaterMesh);
 
-    // 6. Đập chính Ea Súp Thượng & 3 Cửa van tràn nâng hạ động
+    // 6. Đập chính Ea Súp Thượng & 3 Cửa van nâng hạ
     const damGroup = new THREE.Group();
     damGroup.position.set(2.55, 0, 0.4);
     scene.add(damGroup);
@@ -501,22 +521,17 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       metalness: 0.15,
     });
 
-    // Thân đập chính
-    const damBodyGeo = new THREE.BoxGeometry(0.95, 1.55, 5.4);
-    const damBody = new THREE.Mesh(damBodyGeo, concreteMat);
+    const damBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.55, 5.4), concreteMat);
     damBody.position.set(0, 0.25, 0);
     damBody.castShadow = true;
     damBody.receiveShadow = true;
     damGroup.add(damBody);
 
-    // Mặt cầu đập & lan can
-    const damRoadGeo = new THREE.BoxGeometry(1.15, 0.14, 5.6);
-    const damRoad = new THREE.Mesh(damRoadGeo, darkConcreteMat);
+    const damRoad = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 5.6), darkConcreteMat);
     damRoad.position.set(0, 1.04, 0);
     damRoad.castShadow = true;
     damGroup.add(damRoad);
 
-    // 4 Trụ pin bê tông chia 3 khoang cửa tràn
     const gateMeshes: THREE.Mesh[] = [];
     const gateOffsets = [-0.95, 0, 0.95];
     const pierOffsets = [-1.45, -0.48, 0.48, 1.45];
@@ -543,11 +558,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       gateMeshes.push(gate);
     });
 
-    // Đèn báo hiệu trên đỉnh đập
     const damBeaconMat = new THREE.MeshStandardMaterial({
       color: 0x22c55e,
       emissive: 0x22c55e,
-      emissiveIntensity: 1.8,
+      emissiveIntensity: 2.2,
     });
     const damBeacon1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), damBeaconMat);
     damBeacon1.position.set(0, 1.58, -1.45);
@@ -556,8 +570,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     damBeacon2.position.set(0, 1.58, 1.45);
     damGroup.add(damBeacon2);
 
-    // 7. Hệ thống hạt bọt trắng xả lũ 3D (Waterfall & Spray Particles)
-    const SPRAY_COUNT = 320;
+    // 7. Hạt bọt trắng xả lũ 3D
+    const SPRAY_COUNT = 360;
     const sprayPositions = new Float32Array(SPRAY_COUNT * 3);
     const sprayLife = new Float32Array(SPRAY_COUNT);
     const sprayGateIdx = new Uint8Array(SPRAY_COUNT);
@@ -571,13 +585,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       color: 0xe0f7ff,
       size: 0.16,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
       depthWrite: false,
     });
-    const sprayPoints = new THREE.Points(sprayGeo, sprayMat);
-    scene.add(sprayPoints);
+    scene.add(new THREE.Points(sprayGeo, sprayMat));
 
-    // 8. Rừng khộp Tiểu khu 293 (InstancedMesh cây 3D đổ bóng)
+    // 8. Rừng khộp TK-293 (340 cây 3D đung đưa theo gió)
     const TREE_COUNT = 340;
     const trunkGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.34, 6);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.9 });
@@ -603,7 +616,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       const tx = -9.8 + rand() * 19.6;
       const tz = -9.8 + rand() * 19.6;
       const ty = sampleTerrainHeight(tx, tz);
-      // Đặt cây ở vùng đồi rừng TK-293 phía Nam hoặc các dãy đồi cao (tránh lòng hồ và sông)
       const inForestHill = tz > 3.6 && tx > -8.5 && tx < 5.5 && ty > 0.72;
       const inNorthRidge = tz < -5.8 && tx > 0.5 && ty > 0.85;
       if (inForestHill || inNorthRidge) {
@@ -611,7 +623,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         treeBases.push({ x: tx, y: ty, z: tz, scale: sc, phase: rand() * Math.PI * 2 });
         dummy.position.set(tx, ty + 0.16 * sc, tz);
         dummy.scale.setScalar(sc);
-        dummy.rotation.y = rand() * Math.PI * 2;
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
         dummy.updateMatrix();
         trunksInst.setMatrixAt(placed, dummy.matrix);
 
@@ -624,8 +636,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     scene.add(trunksInst);
     scene.add(crownsInst);
 
-    // Hạt khói/tàn lửa 3D tại Tiểu khu 293 (hiện khi nhiệt độ/khói cao)
-    const FIRE_COUNT = 90;
+    // Hạt lửa/khói TK-293
+    const FIRE_COUNT = 100;
     const firePos = new Float32Array(FIRE_COUNT * 3);
     const fireLife = new Float32Array(FIRE_COUNT);
     for (let i = 0; i < FIRE_COUNT; i++) fireLife[i] = Math.random();
@@ -633,25 +645,24 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
     const fireMat = new THREE.PointsMaterial({
       color: 0xff6b2b,
-      size: 0.24,
+      size: 0.25,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    const firePoints = new THREE.Points(fireGeo, fireMat);
-    scene.add(firePoints);
+    scene.add(new THREE.Points(fireGeo, fireMat));
 
-    // 9. Cụm nhà 3D vùng hạ du (9 thôn trọng điểm) + đèn cửa sổ
+    // 9. Cụm nhà 3D 9 thôn hạ du + Cầu & Xe chạy trên tuyến QL14C / TL681
     const villageCoords = [
-      { x: -1.8, z: -0.7, name: 'Thôn Đoàn Kết' },
-      { x: -3.2, z: -2.0, name: 'Thôn 5' },
-      { x: -4.6, z: -3.1, name: 'Thôn 6' },
-      { x: -5.8, z: -4.2, name: 'Thôn 7' },
-      { x: -7.0, z: -5.4, name: 'Thôn 8' },
-      { x: -8.1, z: -6.3, name: 'Thôn 9' },
-      { x: -8.9, z: -7.2, name: 'Thôn 10' },
-      { x: -6.5, z: -2.5, name: 'Thôn 11' },
-      { x: -4.1, z: -1.1, name: 'Thôn Bình Lợi' },
+      { x: -1.8, z: -0.7 },
+      { x: -3.2, z: -2.0 },
+      { x: -4.6, z: -3.1 },
+      { x: -5.8, z: -4.2 },
+      { x: -7.0, z: -5.4 },
+      { x: -8.1, z: -6.3 },
+      { x: -8.9, z: -7.2 },
+      { x: -6.5, z: -2.5 },
+      { x: -4.1, z: -1.1 },
     ];
 
     const houseWallMat = new THREE.MeshStandardMaterial({
@@ -664,11 +675,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
     const houseRoofFloodMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xef4444,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.85,
       roughness: 0.5,
     });
 
-    const houseGroups: { group: THREE.Group; roof: THREE.Mesh; baseY: number }[] = [];
+    const houseGroups: { roof: THREE.Mesh; baseY: number }[] = [];
     villageCoords.forEach((v) => {
       for (let k = 0; k < 3; k++) {
         const hx = v.x + (k - 1) * 0.42;
@@ -691,17 +702,52 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         hg.add(roof);
 
         scene.add(hg);
-        houseGroups.push({ group: hg, roof, baseY: hy });
+        houseGroups.push({ roof, baseY: hy });
       }
     });
 
-    // 10. Trụ tháp cảm biến IoT 3D tại 4 trạm trọng điểm
+    // Tuyến đường QL14C & Cầu bắc qua sông Ea Súp (-5.2, -3.5)
+    const bridgeGroup = new THREE.Group();
+    bridgeGroup.position.set(-5.0, 0.34, -4.1);
+    bridgeGroup.rotation.y = -0.78;
+    const bridgeDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.08, 3.8),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+    );
+    bridgeDeck.castShadow = true;
+    bridgeGroup.add(bridgeDeck);
+    scene.add(bridgeGroup);
+
+    // Xe tuần tra/dân sinh di chuyển trên cầu & đường
+    const vehicles: { mesh: THREE.Group; offset: number; speed: number }[] = [];
+    for (let i = 0; i < 3; i++) {
+      const car = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.1, 0.28),
+        new THREE.MeshStandardMaterial({ color: i === 0 ? 0xfacc15 : 0x38bdf8, roughness: 0.4 })
+      );
+      body.position.y = 0.07;
+      body.castShadow = true;
+      car.add(body);
+
+      const headlight = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.04, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff5b8, emissiveIntensity: 2.0 })
+      );
+      headlight.position.set(0, 0.06, 0.14);
+      car.add(headlight);
+      bridgeGroup.add(car);
+      vehicles.push({ mesh: car, offset: i * 1.1 - 1.2, speed: 0.55 + i * 0.15 });
+    }
+
+    // 10. Trạm IoT 3D + Đĩa Radar xoay + Vòng sóng cảnh báo 3D
     const stationPoints = [
-      { x: 6.9, z: 1.2, color: 0x38bdf8 }, // Hồ Thượng
-      { x: -1.5, z: -1.8, color: 0x22d3ee }, // Hồ Hạ
-      { x: -3.8, z: -3.5, color: 0x10b981 }, // Hồ Trung Chuyển
-      { x: -1.9, z: 7.4, color: 0xf59e0b }, // TK-293
+      { x: 6.9, z: 1.2, color: 0x38bdf8 },
+      { x: -1.5, z: -1.8, color: 0x22d3ee },
+      { x: -3.8, z: -3.5, color: 0x10b981 },
+      { x: -1.9, z: 7.4, color: 0xf59e0b },
     ];
+    const radarDishes: THREE.Mesh[] = [];
     stationPoints.forEach((st) => {
       const sy = Math.max(0.25, sampleTerrainHeight(st.x, st.z));
       const mast = new THREE.Mesh(
@@ -717,14 +763,124 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         new THREE.MeshStandardMaterial({
           color: st.color,
           emissive: st.color,
-          emissiveIntensity: 1.4,
+          emissiveIntensity: 2.0,
         })
       );
       orb.position.set(st.x, sy + 0.98, st.z);
       scene.add(orb);
+
+      const dish = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.05, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 })
+      );
+      dish.position.set(st.x, sy + 0.8, st.z);
+      scene.add(dish);
+      radarDishes.push(dish);
     });
 
-    // Resize observer
+    // Vòng sóng Radar cảnh báo lan tỏa trên mặt đất/nước
+    const alertRingMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const alertRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.05, 36), alertRingMat);
+    alertRing.rotation.x = -Math.PI / 2;
+    alertRing.position.set(-4.6, 0.45, -3.1);
+    scene.add(alertRing);
+
+    // 11. UAV / Drone Tuần tra 3D bay lượn trên lưu vực
+    const uavGroup = new THREE.Group();
+    const uavBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.08, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.6, roughness: 0.3 })
+    );
+    uavGroup.add(uavBody);
+
+    const uavLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.05, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.5 })
+    );
+    uavLight.position.y = 0.06;
+    uavGroup.add(uavLight);
+
+    const scanCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.75, 2.4, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    scanCone.position.y = -1.25;
+    uavGroup.add(scanCone);
+
+    const uavRotors: THREE.Mesh[] = [];
+    [
+      [-0.2, 0.06, -0.15],
+      [0.2, 0.06, -0.15],
+      [-0.2, 0.06, 0.15],
+      [0.2, 0.06, 0.15],
+    ].forEach(([rx, ry, rz]) => {
+      const rotor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.015, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+      );
+      rotor.position.set(rx, ry, rz);
+      uavGroup.add(rotor);
+      uavRotors.push(rotor);
+    });
+    scene.add(uavGroup);
+
+    // 12. Đám mây 3D & Mưa giông (700 hạt mưa)
+    const cloudGroup = new THREE.Group();
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const clouds: { mesh: THREE.Group; speed: number; baseX: number }[] = [];
+    for (let c = 0; c < 6; c++) {
+      const cg = new THREE.Group();
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.65 + p * 0.18, 10, 10), cloudMat);
+        puff.position.set((p - 1) * 0.65, (p % 2) * 0.15, (p % 2) * 0.25);
+        puff.scale.set(1.3, 0.55, 1.0);
+        cg.add(puff);
+      }
+      const bx = -10 + c * 4.2;
+      cg.position.set(bx, 6.2 + (c % 3) * 0.75, -7 + (c % 4) * 4.5);
+      cloudGroup.add(cg);
+      clouds.push({ mesh: cg, speed: 0.25 + (c % 3) * 0.1, baseX: bx });
+    }
+    scene.add(cloudGroup);
+
+    const RAIN_COUNT = 700;
+    const rainPos = new Float32Array(RAIN_COUNT * 6);
+    const rainOffsets: { x: number; y: number; z: number; speed: number }[] = [];
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      rainOffsets.push({
+        x: (Math.random() - 0.5) * 22,
+        y: Math.random() * 10,
+        z: (Math.random() - 0.5) * 22,
+        speed: 9 + Math.random() * 5,
+      });
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xa5d8ff,
+      transparent: true,
+      opacity: 0,
+    });
+    const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    scene.add(rainLines);
+
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth || 1000;
@@ -732,13 +888,16 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
     };
     window.addEventListener('resize', handleResize);
 
-    // 11. Vòng lặp Render 60fps
+    // 13. Vòng lặp Render 60fps
     let rafId = 0;
     const clock = new THREE.Clock();
     const projVec = new THREE.Vector3();
+    let nextLightning = 3.0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -746,18 +905,23 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       const t = clock.getElapsedTime();
       const s = simStateRef.current;
 
-      // Cập nhật ánh sáng theo thời gian trong ngày (Ngày / Hoàng hôn / Đêm)
+      const isStorm =
+        s.weatherMode === 'STORM' || (s.weatherMode === 'AUTO' && s.dischargeQ >= 350);
+
+      // Thời gian trong ngày + bão
+      skyUniforms.uStorm.value += ((isStorm ? 1 : 0) - skyUniforms.uStorm.value) * 0.05;
       if (s.timeOfDay === 'DAY') {
-        skyUniforms.uTopColor.value.setHex(0x1e64b8);
-        skyUniforms.uHorizonColor.value.setHex(0x88c5ee);
+        skyUniforms.uTopColor.value.setHex(isStorm ? 0x1e293b : 0x1e64b8);
+        skyUniforms.uHorizonColor.value.setHex(isStorm ? 0x475569 : 0x88c5ee);
         skyUniforms.uSunDir.value.set(0.55, 0.62, -0.35).normalize();
         skyUniforms.uSunColor.value.setHex(0xfff1c9);
         sunLight.position.set(18, 22, -12);
-        sunLight.color.setHex(0xfff5de);
-        sunLight.intensity = 2.25;
-        hemiLight.intensity = 0.85;
-        (scene.fog as THREE.FogExp2).color.setHex(0x82bde4);
-        houseWallMat.emissiveIntensity = 0.0;
+        sunLight.color.setHex(isStorm ? 0xcbd5e1 : 0xfff5de);
+        sunLight.intensity = isStorm ? 1.15 : 2.25;
+        hemiLight.intensity = isStorm ? 0.55 : 0.85;
+        (scene.fog as THREE.FogExp2).color.setHex(isStorm ? 0x334155 : 0x82bde4);
+        houseWallMat.emissiveIntensity = isStorm ? 0.35 : 0.0;
+        cloudMat.color.setHex(isStorm ? 0x475569 : 0xffffff);
       } else if (s.timeOfDay === 'SUNSET') {
         skyUniforms.uTopColor.value.setHex(0x2d2459);
         skyUniforms.uHorizonColor.value.setHex(0xf97316);
@@ -768,7 +932,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         sunLight.intensity = 2.05;
         hemiLight.intensity = 0.55;
         (scene.fog as THREE.FogExp2).color.setHex(0xc96a38);
-        houseWallMat.emissiveIntensity = 0.45;
+        houseWallMat.emissiveIntensity = 0.65;
+        cloudMat.color.setHex(0xfdba74);
       } else {
         skyUniforms.uTopColor.value.setHex(0x040814);
         skyUniforms.uHorizonColor.value.setHex(0x0f1f3d);
@@ -779,14 +944,24 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         sunLight.intensity = 0.72;
         hemiLight.intensity = 0.28;
         (scene.fog as THREE.FogExp2).color.setHex(0x0a162b);
-        houseWallMat.emissiveIntensity = 0.95;
+        houseWallMat.emissiveIntensity = 1.25;
+        cloudMat.color.setHex(0x1e293b);
       }
+
+      // Sấm chớp khi bão lớn
+      if (isStorm && (s.dischargeQ >= 600 || s.weatherMode === 'STORM')) {
+        if (t > nextLightning) {
+          lightningLight.intensity = 12.0;
+          nextLightning = t + 2.5 + Math.random() * 4.5;
+        }
+      }
+      lightningLight.intensity *= 0.84;
 
       skyUniforms.uTime.value = t;
       waterUniforms.uTime.value = t;
       waterUniforms.uSunDir.value.copy(skyUniforms.uSunDir.value);
 
-      // Camera Fly-to mượt mà hoặc Auto-Rotate
+      // Camera Fly-to
       if (cameraFlyRef.current.active) {
         camera.position.lerp(cameraFlyRef.current.targetPos, 0.08);
         controls.target.lerp(cameraFlyRef.current.targetLook, 0.08);
@@ -801,7 +976,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       controls.autoRotateSpeed = 1.1;
       controls.update();
 
-      // Đồng bộ mực nước Hồ Thượng & Hạ du theo dữ liệu Thủy văn thực tế
+      // Thủy văn Hồ Thượng & Hạ du
       const zNorm = Math.max(0, Math.min(1, (s.hoThuongZ - 205.4) / (219.8 - 205.4)));
       const qNorm = Math.min(1, s.dischargeQ / 1628);
       const isFlood = s.dischargeQ >= 100;
@@ -812,7 +987,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       const lowerY = -0.25 + qNorm * 0.68 + (isFlood ? 0.14 : 0);
       lowerWaterMesh.position.y = lowerY;
 
-      // Đổi màu nước hạ du sang phù sa đục khi xả lũ lớn
       if (s.dischargeQ >= 600) {
         lowerWaterMat.uniforms.uDeepColor.value.setHex(0x7c4a1e);
         lowerWaterMat.uniforms.uShallowColor.value.setHex(0xd97706);
@@ -824,30 +998,29 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         lowerWaterMat.uniforms.uShallowColor.value.setHex(0x18a2c8);
       }
 
-      // Nâng hạ 3 cửa van tràn trên đập theo lưu lượng Q
+      // 3 cửa van đập
       const gatesOpen = s.dischargeQ >= 600 ? 3 : s.dischargeQ >= 350 ? 2 : s.dischargeQ >= 20 ? 1 : 0;
       gateMeshes.forEach((gm, idx) => {
         const targetGateY = idx < gatesOpen ? 0.92 : 0.44;
         gm.position.y += (targetGateY - gm.position.y) * 0.12;
       });
 
-      // Đèn hiệu trên đập nhấp nháy đỏ/cam khi xả lũ
       if (s.dischargeQ >= 600) {
         const blink = 0.6 + Math.sin(t * 9) * 0.4;
         damBeaconMat.color.setHex(0xef4444);
         damBeaconMat.emissive.setHex(0xef4444);
-        damBeaconMat.emissiveIntensity = 1.5 + blink * 2.0;
+        damBeaconMat.emissiveIntensity = 2.0 + blink * 2.5;
       } else if (s.dischargeQ >= 100) {
         damBeaconMat.color.setHex(0xf59e0b);
         damBeaconMat.emissive.setHex(0xf59e0b);
-        damBeaconMat.emissiveIntensity = 1.6;
+        damBeaconMat.emissiveIntensity = 2.0;
       } else {
         damBeaconMat.color.setHex(0x22c55e);
         damBeaconMat.emissive.setHex(0x22c55e);
-        damBeaconMat.emissiveIntensity = 1.3;
+        damBeaconMat.emissiveIntensity = 1.6;
       }
 
-      // Cập nhật hạt bọt nước xả tràn 3D
+      // Hạt bọt nước xả lũ
       const sprayAttr = sprayGeo.attributes.position as THREE.BufferAttribute;
       if (gatesOpen > 0 && s.dischargeQ > 0) {
         sprayMat.opacity = Math.min(0.92, 0.35 + qNorm * 0.65);
@@ -870,15 +1043,85 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       }
       sprayAttr.needsUpdate = true;
 
-      // Cập nhật trạng thái mái nhà hạ du nếu nước ngập tới
+      // Cây rừng TK-293 đung đưa nhẹ theo gió
+      for (let i = 0; i < treeBases.length; i += 2) {
+        const tb = treeBases[i];
+        const sway = Math.sin(t * 1.8 + tb.phase) * 0.055;
+        dummy.position.set(tb.x, tb.y + 0.52 * tb.scale, tb.z);
+        dummy.scale.setScalar(tb.scale);
+        dummy.rotation.set(sway, tb.phase, sway * 0.7);
+        dummy.updateMatrix();
+        crownsInst.setMatrixAt(i, dummy.matrix);
+      }
+      crownsInst.instanceMatrix.needsUpdate = true;
+
+      // Nhà hạ du & xe cộ qua cầu
       houseGroups.forEach((hg) => {
         const flooded = lowerY > hg.baseY + 0.02;
         hg.roof.material = flooded ? houseRoofFloodMat : houseRoofSafeMat;
       });
+      const bridgeFlooded = lowerY > 0.33;
+      if (!bridgeFlooded) {
+        vehicles.forEach((v, idx) => {
+          const dir = idx % 2 === 0 ? 1 : -1;
+          let zPos = ((v.offset + t * v.speed * dir + 1.8) % 3.6) - 1.8;
+          if (zPos < -1.8) zPos += 3.6;
+          v.mesh.position.set(dir > 0 ? 0.1 : -0.1, 0.04, zPos);
+          v.mesh.rotation.y = dir > 0 ? 0 : Math.PI;
+        });
+      }
 
-      // Cập nhật hạt cháy/khói TK-293 khi có nguy cơ cao
+      // Đĩa radar IoT quay & Vòng sóng cảnh báo
+      radarDishes.forEach((d, idx) => {
+        d.rotation.y = t * (1.2 + idx * 0.25);
+      });
+      if (isFlood) {
+        const ringPhase = (t * 0.85) % 1;
+        alertRing.position.y = Math.max(0.2, lowerY + 0.05);
+        alertRing.scale.setScalar(0.6 + ringPhase * 4.2);
+        alertRingMat.color.setHex(s.dischargeQ >= 600 ? 0xef4444 : 0xf59e0b);
+        alertRingMat.opacity = (1 - ringPhase) * 0.72;
+      } else {
+        alertRingMat.opacity = 0;
+      }
+
+      // UAV Tuần tra bay theo quỹ đạo số 8 giữa TK-293 -> Đập chính -> Hạ du
+      uavGroup.position.set(
+        Math.sin(t * 0.38) * 5.2,
+        3.6 + Math.sin(t * 1.4) * 0.25,
+        1.5 + Math.sin(t * 0.76) * 4.2
+      );
+      uavGroup.rotation.y = Math.atan2(
+        Math.cos(t * 0.38) * 5.2 * 0.38,
+        Math.cos(t * 0.76) * 4.2 * 0.76
+      );
+      uavRotors.forEach((r) => {
+        r.rotation.y += 0.65;
+      });
+
+      // Mây trôi & Mưa 3D
+      clouds.forEach((c) => {
+        c.mesh.position.x = ((c.baseX + t * c.speed + 12) % 24) - 12;
+      });
+
+      if (isStorm) {
+        rainMat.opacity = 0.45;
+        const rAttr = rainGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < RAIN_COUNT; i++) {
+          const ro = rainOffsets[i];
+          ro.y -= ro.speed * dt;
+          if (ro.y < 0) ro.y = 10;
+          rAttr.setXYZ(i * 2, ro.x, ro.y, ro.z);
+          rAttr.setXYZ(i * 2 + 1, ro.x - 0.1, ro.y - 0.38, ro.z);
+        }
+        rAttr.needsUpdate = true;
+      } else {
+        rainMat.opacity = 0;
+      }
+
+      // Hạt cháy/khói TK-293
       const fireRisk = s.tk293Temp >= 36 || s.tk293Smoke >= 25;
-      fireMat.opacity = fireRisk ? 0.78 : 0;
+      fireMat.opacity = fireRisk ? 0.85 : 0;
       if (fireRisk) {
         const fAttr = fireGeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < FIRE_COUNT; i++) {
@@ -893,10 +1136,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
         fAttr.needsUpdate = true;
       }
 
-      // Render WebGL Scene
-      renderer.render(scene, camera);
+      // Render qua EffectComposer (UnrealBloom)
+      composer.render();
 
-      // Chiếu tọa độ 3D -> 2D cho các nhãn HUD sắc nét
+      // Chiếu tọa độ 3D -> 2D cho nhãn HUD
       const cw = container.clientWidth || width;
       const ch = container.clientHeight || height;
       const labels: HudLabelItem[] = [
@@ -905,35 +1148,30 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
           title: 'Hồ Ea Súp Thượng',
           subtitle: `${s.hoThuongZ.toFixed(2)} m`,
           worldPos: new THREE.Vector3(7.0, upperY + 0.9, 1.2),
-          tone: s.dischargeQ >= 600 ? 'red' : s.dischargeQ >= 100 ? 'amber' : 'cyan',
         },
         {
           id: 'dam',
           title: `Đập chính (${gatesOpen}/3 cửa)`,
           subtitle: `${s.dischargeQ.toLocaleString('vi-VN')} m³/s`,
           worldPos: new THREE.Vector3(2.55, 2.05, 0.4),
-          tone: s.dischargeQ >= 600 ? 'red' : s.dischargeQ >= 100 ? 'amber' : 'emerald',
         },
         {
           id: 'hoHa',
           title: 'Hồ Ea Súp Hạ',
           subtitle: `${s.hoHaZ.toFixed(2)} m · Cấm lồng bè`,
           worldPos: new THREE.Vector3(-1.5, lowerY + 0.9, -1.8),
-          tone: 'cyan',
         },
         {
           id: 'tk293',
           title: 'Rừng TK-293',
           subtitle: `${s.tk293Temp.toFixed(1)}°C · ${s.tk293Smoke} ppm`,
           worldPos: new THREE.Vector3(-1.9, 2.5, 7.4),
-          tone: fireRisk ? 'red' : 'emerald',
         },
         {
           id: 'downstream',
           title: 'Hạ du 9 Thôn',
           subtitle: s.floodTotalHa > 0 ? `${s.affectedHouseholds} hộ ảnh hưởng` : 'An toàn',
           worldPos: new THREE.Vector3(-6.8, lowerY + 1.0, -5.2),
-          tone: s.floodTotalHa > 300 ? 'red' : s.floodTotalHa > 0 ? 'amber' : 'emerald',
         },
       ];
 
@@ -959,6 +1197,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       window.removeEventListener('resize', handleResize);
       controls.removeEventListener('start', cancelFly);
       controls.dispose();
+      composer.dispose();
       terrainGeo.dispose();
       terrainMat.dispose();
       skirtGeo.dispose();
@@ -973,9 +1212,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       sprayMat.dispose();
       fireGeo.dispose();
       fireMat.dispose();
+      rainGeo.dispose();
+      rainMat.dispose();
       skyGeo.dispose();
       skyMat.dispose();
       renderer.dispose();
+      rendererRef.current = null;
     };
   }, [isOpen]);
 
@@ -994,36 +1236,35 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
   const fireRisk = iotData.tk293.temperature >= 36 || iotData.tk293.smokeCo >= 25;
 
   return (
-    <div className="fixed inset-0 z-[2000] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+    <div className="fixed inset-0 z-[2000] bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-6xl bg-slate-900 border border-cyan-500/35 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh]">
-        {/* Header chuẩn phong cách Game Simulation */}
+        {/* Header VIP UnrealBloom */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 border-b border-cyan-500/25">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/30">
               <Box className="w-5 h-5 text-white" />
             </div>
             <div>
               <h2 className="text-white font-bold text-sm sm:text-base flex items-center gap-2">
                 SA BÀN 3D WEBGL THỦY VĂN & ĐỊA HÌNH EA SÚP
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/35 font-semibold inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> 3D Engine PBR
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold inline-flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> Unreal Bloom VIP
                 </span>
               </h2>
               <p className="text-[11px] text-slate-300">
-                Đổ bóng thời gian thực • Nước phản chiếu GLSL • 3 cửa van đập chính • Rừng TK-293 & 9 thôn hạ du
+                HDR Bloom • UAV tuần tra • Mưa giông & sấm chớp • Cầu & xe cộ • Nước GLSL • 3 cửa van đập
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Chuyển ánh sáng Ngày / Hoàng hôn / Đêm */}
+            {/* Thời gian trong ngày */}
             <div className="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5">
               <button
                 onClick={() => setTimeOfDay('DAY')}
                 className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition ${
                   timeOfDay === 'DAY' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:text-white'
                 }`}
-                title="Ban ngày"
               >
                 <Sun className="w-3.5 h-3.5" /> Ngày
               </button>
@@ -1034,7 +1275,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
                     ? 'bg-orange-500 text-white'
                     : 'text-slate-300 hover:text-white'
                 }`}
-                title="Hoàng hôn"
               >
                 <Sunset className="w-3.5 h-3.5" /> Chiều
               </button>
@@ -1045,11 +1285,43 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
                     ? 'bg-indigo-600 text-white'
                     : 'text-slate-300 hover:text-white'
                 }`}
-                title="Ban đêm"
               >
                 <Moon className="w-3.5 h-3.5" /> Đêm
               </button>
             </div>
+
+            {/* Thời tiết Mưa bão */}
+            <button
+              onClick={() =>
+                setWeatherMode((w) => (w === 'AUTO' ? 'STORM' : w === 'STORM' ? 'CLEAR' : 'AUTO'))
+              }
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition border ${
+                weatherMode === 'STORM'
+                  ? 'bg-sky-600 text-white border-sky-400'
+                  : weatherMode === 'CLEAR'
+                  ? 'bg-amber-600/80 text-white border-amber-400'
+                  : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+              }`}
+              title="Đổi thời tiết"
+            >
+              <CloudRain className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">
+                {weatherMode === 'AUTO'
+                  ? 'Thời tiết: Tự động'
+                  : weatherMode === 'STORM'
+                  ? 'Mưa giông'
+                  : 'Nắng ráo'}
+              </span>
+            </button>
+
+            <button
+              onClick={handleCapture3D}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-cyan-300 hover:bg-slate-700 flex items-center gap-1.5"
+              title="Chụp ảnh 3D PNG"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Chụp 3D</span>
+            </button>
 
             <button
               onClick={() => setAutoRotate((v) => !v)}
@@ -1060,7 +1332,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
               }`}
             >
               {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{autoRotate ? 'Dừng xoay' : 'Tự xoay'}</span>
+              <span className="hidden sm:inline">{autoRotate ? 'Dừng' : 'Xoay'}</span>
             </button>
             <button
               onClick={() => applyCameraPreset('ALL')}
