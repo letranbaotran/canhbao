@@ -1,18 +1,21 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   X,
   RotateCcw,
-  ZoomIn,
-  ZoomOut,
   Play,
   Pause,
   Box,
   Waves,
   Flame,
   Compass,
-  Camera,
+  Sun,
+  Sunset,
+  Moon,
+  Sparkles,
 } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
@@ -21,616 +24,1134 @@ interface EaSup3DTerrainModalProps {
   onClose: () => void;
 }
 
-interface Vec3 {
-  x: number;
-  y: number;
-  z: number;
+type CameraPreset = 'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST';
+type TimeOfDay = 'DAY' | 'SUNSET' | 'NIGHT';
+
+interface HudLabelItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  worldPos: THREE.Vector3;
+  tone: 'cyan' | 'amber' | 'red' | 'emerald';
 }
 
-function sub(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
-}
+// Hàm tính cao độ địa hình chuẩn hóa Ea Súp (khớp hướng Đông-Nam -> Tây-Bắc)
+function sampleTerrainHeight(x: number, z: number): number {
+  let h = 0.72;
 
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
+  // 1. Lòng Hồ Ea Súp Thượng ở phía Đông-Nam (x: 3.4..10.5, z: -2.5..5.5)
+  const dUpper = Math.hypot((x - 6.9) / 3.6, (z - 1.2) / 3.5);
+  if (dUpper < 1.35) {
+    h -= Math.max(0, 1.35 - dUpper) * 1.18;
+  }
 
-function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v.x, v.y, v.z) || 1;
-  return { x: v.x / len, y: v.y / len, z: v.z / len };
-}
+  // Nhánh phụ phía Đông-Bắc của Hồ Thượng
+  const dUpperBranch = Math.hypot((x - 8.2) / 2.2, (z + 2.8) / 2.4);
+  if (dUpperBranch < 1.05) {
+    h -= Math.max(0, 1.05 - dUpperBranch) * 0.78;
+  }
 
-function lerpColor(c1: [number, number, number], c2: [number, number, number], t: number): string {
-  const k = Math.max(0, Math.min(1, t));
-  const r = Math.round(c1[0] + (c2[0] - c1[0]) * k);
-  const g = Math.round(c1[1] + (c2[1] - c1[1]) * k);
-  const b = Math.round(c1[2] + (c2[2] - c1[2]) * k);
-  return `rgb(${r},${g},${b})`;
+  // 2. Tuyến sông Ea Súp & vùng trũng hạ du chảy từ Đập (2.5, 0.2) -> Tây-Bắc (-9.5, -8.5)
+  const tRiver = Math.max(0, Math.min(1, (2.6 - x) / 12.2));
+  const riverCenterZ = 0.2 - tRiver * 8.4 + Math.sin(tRiver * 4.5) * 0.65;
+  const distToRiver = Math.abs(z - riverCenterZ);
+  const riverWidth = 0.95 + tRiver * 1.55;
+  if (x < 2.8 && distToRiver < riverWidth + 1.8) {
+    const k = Math.max(0, 1 - distToRiver / (riverWidth + 1.8));
+    h -= k * k * (0.76 + (1 - tRiver) * 0.16);
+  }
+
+  // 3. Lòng Hồ Ea Súp Hạ (-1.5, -1.8) & Hồ Trung Chuyển (-3.8, -3.5)
+  const dLower = Math.hypot((x + 1.5) / 1.45, (z + 1.8) / 1.15);
+  if (dLower < 1.15) h -= (1.15 - dLower) * 0.56;
+
+  const dMid = Math.hypot((x + 3.8) / 1.15, (z + 3.5) / 0.95);
+  if (dMid < 1.1) h -= (1.1 - dMid) * 0.44;
+
+  // 4. Đồi rừng khộp Tiểu khu 293 ở phía Nam (z: 4.5..10.5, x: -7.5..3.5)
+  const dForest = Math.hypot((x + 2.2) / 5.4, (z - 7.6) / 3.1);
+  if (dForest < 1.32) {
+    h += Math.pow(Math.max(0, 1.32 - dForest), 1.45) * 2.15;
+  }
+
+  // 5. Dãy núi biên phía Đông-Bắc & Tây-Nam tạo thung lũng tự nhiên
+  const dNorthHill = Math.hypot((x - 5.2) / 4.2, (z + 8.6) / 2.6);
+  if (dNorthHill < 1.2) {
+    h += Math.pow(Math.max(0, 1.2 - dNorthHill), 1.4) * 1.85;
+  }
+  const dSouthEastRidge = Math.hypot((x - 9.8) / 2.6, (z - 7.5) / 3.2);
+  if (dSouthEastRidge < 1.2) {
+    h += Math.pow(Math.max(0, 1.2 - dSouthEastRidge), 1.4) * 2.0;
+  }
+
+  // Gợn địa hình tự nhiên đa tầng (FBM-like)
+  h += Math.sin(x * 0.72 + z * 0.45) * 0.14;
+  h += Math.cos(x * 1.55 - z * 1.25) * 0.065;
+  h += Math.sin(x * 3.1 + z * 2.7) * 0.025;
+
+  return Math.max(-0.68, h);
 }
 
 export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen, onClose }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
   const { iotData, hydraulicModel, scenarioId, updateHoThuongElevation, applyMikeFloodScenario } =
     useTelemetryStore();
 
-  const [yaw, setYaw] = useState<number>(-0.72);
-  const [pitch, setPitch] = useState<number>(0.52);
-  const [zoom, setZoom] = useState<number>(1.08);
+  const [activePreset, setActivePreset] = useState<CameraPreset>('ALL');
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('DAY');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
-  const [activePreset, setActivePreset] = useState<'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST'>('ALL');
-  const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
-    active: false,
-    lastX: 0,
-    lastY: 0,
+
+  // Refs để đồng bộ state React vào vòng lặp 60fps của Three.js mà không rebuild scene
+  const simStateRef = useRef({
+    hoThuongZ: iotData.hoThuong.elevation,
+    dischargeQ: iotData.hoThuong.discharge,
+    hoHaZ: iotData.hoHa.elevation,
+    floodTotalHa: hydraulicModel.totalFloodedAreaHa,
+    affectedHouseholds: hydraulicModel.affectedHouseholds,
+    tk293Temp: iotData.tk293.temperature,
+    tk293Smoke: iotData.tk293.smokeCo,
+    hoTrungChuyenDO: iotData.hoTrungChuyen.dissolvedOxygen,
+    hoTrungChuyenPH: iotData.hoTrungChuyen.ph,
+    scenarioId,
+    autoRotate,
+    timeOfDay,
   });
 
-  const applyCameraPreset = (preset: 'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST') => {
+  simStateRef.current = {
+    hoThuongZ: iotData.hoThuong.elevation,
+    dischargeQ: iotData.hoThuong.discharge,
+    hoHaZ: iotData.hoHa.elevation,
+    floodTotalHa: hydraulicModel.totalFloodedAreaHa,
+    affectedHouseholds: hydraulicModel.affectedHouseholds,
+    tk293Temp: iotData.tk293.temperature,
+    tk293Smoke: iotData.tk293.smokeCo,
+    hoTrungChuyenDO: iotData.hoTrungChuyen.dissolvedOxygen,
+    hoTrungChuyenPH: iotData.hoTrungChuyen.ph,
+    scenarioId,
+    autoRotate,
+    timeOfDay,
+  };
+
+  // Camera fly-to target ref
+  const cameraFlyRef = useRef<{
+    active: boolean;
+    targetPos: THREE.Vector3;
+    targetLook: THREE.Vector3;
+  }>({
+    active: false,
+    targetPos: new THREE.Vector3(-14.5, 13.5, 16.5),
+    targetLook: new THREE.Vector3(0.5, 0.4, -0.5),
+  });
+
+  const applyCameraPreset = (preset: CameraPreset) => {
     setActivePreset(preset);
     setAutoRotate(false);
     if (preset === 'ALL') {
-      setYaw(-0.72);
-      setPitch(0.52);
-      setZoom(1.08);
+      cameraFlyRef.current = {
+        active: true,
+        targetPos: new THREE.Vector3(-14.5, 13.5, 16.5),
+        targetLook: new THREE.Vector3(0.5, 0.4, -0.5),
+      };
     } else if (preset === 'DAM') {
-      setYaw(-0.35);
-      setPitch(0.42);
-      setZoom(1.48);
+      cameraFlyRef.current = {
+        active: true,
+        targetPos: new THREE.Vector3(-3.8, 5.8, 7.6),
+        targetLook: new THREE.Vector3(2.8, 0.7, 0.4),
+      };
     } else if (preset === 'DOWNSTREAM') {
-      setYaw(-1.05);
-      setPitch(0.58);
-      setZoom(1.38);
+      cameraFlyRef.current = {
+        active: true,
+        targetPos: new THREE.Vector3(-13.8, 8.2, 5.2),
+        targetLook: new THREE.Vector3(-5.0, 0.2, -4.0),
+      };
     } else if (preset === 'FOREST') {
-      setYaw(0.45);
-      setPitch(0.46);
-      setZoom(1.35);
+      cameraFlyRef.current = {
+        active: true,
+        targetPos: new THREE.Vector3(5.6, 8.2, 16.2),
+        targetLook: new THREE.Vector3(-2.0, 1.3, 7.2),
+      };
     }
   };
 
   useEffect(() => {
-    if (!isOpen || !autoRotate) return;
-    let raf = 0;
-    const tick = () => {
-      setYaw((y) => y + 0.004);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [isOpen, autoRotate]);
-
-  useEffect(() => {
     if (!isOpen) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const container = mountRef.current;
+    if (!container) return;
 
-    let animFrame = 0;
-    const sunDir = normalize({ x: 0.55, y: 0.78, z: -0.35 });
+    // 1. Khởi tạo Scene, Camera, Renderer (chuẩn ToneMapping game)
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x162638, 0.015);
 
-    // Tọa độ chuẩn hóa theo bản đồ thực tế Ea Súp:
-    // X: Tây (-11) -> Đông (+11) | Z: Bắc (-11) -> Nam (+11)
-    // Hồ Ea Súp Thượng ở Đông-Nam (x: 3..10, z: -2..5)
-    // Đập chính nằm ở x ~ 2.5, z ~ -2.5..3.5
-    // Sông Ea Súp chảy từ Đập (2.5, 0.2) -> Hồ Hạ (-1.5, -1.8) -> Hồ Trung Chuyển (-3.5, -3.5) -> Hạ du (-9.5, -8.5)
-    // Rừng khộp TK-293 nằm ở phía Nam (z: 4.5..10.5, x: -7..3)
-    const getTerrainHeight = (gx: number, gz: number): number => {
-      // Nền đồng bằng dốc nhẹ từ Đông-Nam xuống Tây-Bắc
-      let h = 1.45 + gx * 0.06 + gz * 0.04;
+    const width = container.clientWidth || 1000;
+    const height = container.clientHeight || 620;
 
-      // 1. Dãy đồi rừng khộp Tiểu khu 293 (phía Nam)
-      const forestDist = Math.hypot((gx + 1.5) / 5.5, (gz - 7.5) / 3.2);
-      if (forestDist < 1.35) {
-        const ridge = Math.max(0, 1 - forestDist / 1.35);
-        h += ridge * 2.8 + Math.sin(gx * 0.7) * Math.cos(gz * 0.6) * 0.35 * ridge;
-      }
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.2, 160);
+    camera.position.set(-14.5, 13.5, 16.5);
 
-      // 2. Dãy núi thượng nguồn phía Đông-Bắc & Đông-Nam ôm lấy lòng Hồ Thượng
-      if (gx > 6.5) {
-        h += (gx - 6.5) * 0.48 + Math.sin(gz * 0.5) * 0.25;
-      }
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
 
-      // 3. Lòng chảo Hồ Ea Súp Thượng (x: 2.8..8.8, z: -2.2..3.8)
-      const upperBasin = Math.hypot((gx - 5.6) / 3.2, (gz - 0.6) / 3.1);
-      if (upperBasin < 1.15) {
-        h -= (1 - upperBasin / 1.15) * 1.45;
-      }
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0.5, 0.4, -0.5);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.465;
+    controls.minPolarAngle = 0.16;
+    controls.minDistance = 7.5;
+    controls.maxDistance = 40;
+    controls.update();
 
-      // 4. Lòng Hồ Ea Súp Hạ (x: -2.5..-0.2, z: -3.0..-0.8)
-      const lowerBasin = Math.hypot((gx + 1.3) / 1.5, (gz + 1.8) / 1.3);
-      if (lowerBasin < 1.1) {
-        h -= (1 - lowerBasin / 1.1) * 0.85;
-      }
+    const cancelFly = () => {
+      cameraFlyRef.current.active = false;
+    };
+    controls.addEventListener('start', cancelFly);
 
-      // 5. Lòng dẫn Sông Ea Súp chảy chéo từ Đập (2.4, 0.2) qua (-9, -7.5)
-      if (gx < 2.4) {
-        const riverLineZ = -0.3 + (gx - 2.4) * 0.62;
-        const distToRiver = Math.abs(gz - riverLineZ);
-        if (distToRiver < 2.2) {
-          h -= Math.exp(-Math.pow(distToRiver / 1.05, 2)) * 0.78;
-        }
-      }
-
-      return Math.max(0.25, h);
+    // 2. Bầu trời Sky Dome Shader (mặt trời + mây + chuyển sắc ngày/hoàng hôn/đêm)
+    const skyUniforms = {
+      uTopColor: { value: new THREE.Color(0x1e64b8) },
+      uHorizonColor: { value: new THREE.Color(0x88c5ee) },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff1c9) },
+      uTime: { value: 0 },
     };
 
-    const renderScene = (timeMs: number) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const rect = canvas.getBoundingClientRect();
-      if (
-        canvas.width !== Math.round(rect.width * dpr) ||
-        canvas.height !== Math.round(rect.height * dpr)
-      ) {
-        canvas.width = Math.round(rect.width * dpr);
-        canvas.height = Math.round(rect.height * dpr);
-      }
-
-      const vw = rect.width;
-      const vh = rect.height;
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // Bầu trời gradient khí quyển
-      const sky = ctx.createLinearGradient(0, 0, 0, vh);
-      sky.addColorStop(0, '#040B1C');
-      sky.addColorStop(0.5, '#0A254D');
-      sky.addColorStop(1, '#103B5C');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, vw, vh);
-
-      // Hiệu ứng quầng sáng khí quyển
-      const glow = ctx.createRadialGradient(vw * 0.75, vh * 0.2, 10, vw * 0.75, vh * 0.2, vw * 0.55);
-      glow.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
-      glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, vw, vh);
-
-      const cosY = Math.cos(yaw);
-      const sinY = Math.sin(yaw);
-      const cosP = Math.cos(pitch);
-      const sinP = Math.sin(pitch);
-      const scale = Math.min(vw, vh) * 0.032 * zoom;
-
-      const project = (p: Vec3): { x: number; y: number; depth: number } => {
-        const rx = p.x * cosY - p.z * sinY;
-        const rz = p.x * sinY + p.z * cosY;
-        const ry = p.y * cosP - rz * sinP;
-        const depth = p.y * sinP + rz * cosP;
-        const persp = 48 / Math.max(14, 48 - depth * 0.55);
-        return {
-          x: vw * 0.5 + rx * scale * persp,
-          y: vh * 0.58 - ry * scale * persp,
-          depth,
-        };
-      };
-
-      // Mực nước 3D chuẩn hóa theo thực tế
-      const zNorm = Math.max(0, Math.min(1, (iotData.hoThuong.elevation - 213.5) / (219.8 - 213.5)));
-      const upperWaterY = 1.45 + zNorm * 1.45; // Mực nước Hồ Thượng
-      const floodRatio = Math.min(1, hydraulicModel.totalFloodedAreaHa / 2547.26);
-      const lowerRiverWaterY = 0.72 + floodRatio * 0.85; // Mực nước sông & ngập hạ du
-      const isFireAlert = iotData.tk293.temperature > 45 || iotData.tk293.smokeCo > 50;
-
-      const gridMin = -10;
-      const gridMax = 10;
-      const step = 0.8;
-
-      interface DrawPoly {
-        pts: Array<{ x: number; y: number }>;
-        depth: number;
-        fill: string;
-        stroke?: string;
-        lineWidth?: number;
-      }
-
-      const polygons: DrawPoly[] = [];
-
-      // 1. Vẽ khối địa hình + ánh sáng Phong + lớp nước bán trong suốt
-      for (let gx = gridMin; gx < gridMax - 0.01; gx += step) {
-        for (let gz = gridMin; gz < gridMax - 0.01; gz += step) {
-          const x1 = Number(gx.toFixed(2));
-          const x2 = Number((gx + step).toFixed(2));
-          const z1 = Number(gz.toFixed(2));
-          const z2 = Number((gz + step).toFixed(2));
-
-          const p1: Vec3 = { x: x1, y: getTerrainHeight(x1, z1), z: z1 };
-          const p2: Vec3 = { x: x2, y: getTerrainHeight(x2, z1), z: z1 };
-          const p3: Vec3 = { x: x2, y: getTerrainHeight(x2, z2), z: z2 };
-          const p4: Vec3 = { x: x1, y: getTerrainHeight(x1, z2), z: z2 };
-
-          const n = normalize(cross(sub(p2, p1), sub(p4, p1)));
-          const light = Math.max(0.28, Math.min(1.0, n.x * sunDir.x + n.y * sunDir.y + n.z * sunDir.z));
-          const avgH = (p1.y + p2.y + p3.y + p4.y) / 4;
-
-          const pr1 = project(p1);
-          const pr2 = project(p2);
-          const pr3 = project(p3);
-          const pr4 = project(p4);
-          const avgDepth = (pr1.depth + pr2.depth + pr3.depth + pr4.depth) / 4;
-
-          // Tô màu đất/rừng theo độ cao & ánh sáng
-          let baseRgb: [number, number, number] = [45, 106, 79]; // Đồng bằng xanh
-          if (z1 > 4.0 && x1 < 3.5) {
-            baseRgb = isFireAlert ? [185, 28, 28] : [27, 67, 50]; // Rừng khộp TK-293
-          } else if (avgH > 2.6) {
-            baseRgb = [64, 145, 108]; // Đồi cao
-          } else if (avgH < 1.1) {
-            baseRgb = [92, 130, 88]; // Bãi bồi ven sông
-          }
-
-          const shaded = lerpColor([14, 28, 24], baseRgb, 0.35 + light * 0.65);
-
-          polygons.push({
-            pts: [pr1, pr2, pr3, pr4],
-            depth: avgDepth,
-            fill: shaded,
-            stroke: 'rgba(255,255,255,0.06)',
-            lineWidth: 0.5,
-          });
-
-          // Lớp nước Hồ Thượng (phía Đông đập x >= 2.5)
-          if (x1 >= 2.4 && z1 >= -2.5 && z2 <= 4.0 && avgH < upperWaterY) {
-            const wPts = [
-              project({ x: x1, y: upperWaterY, z: z1 }),
-              project({ x: x2, y: upperWaterY, z: z1 }),
-              project({ x: x2, y: upperWaterY, z: z2 }),
-              project({ x: x1, y: upperWaterY, z: z2 }),
-            ];
-            const ripple = Math.sin(timeMs * 0.003 + x1 * 0.8 + z1 * 0.6) * 0.5 + 0.5;
-            polygons.push({
-              pts: wPts,
-              depth: (wPts[0].depth + wPts[1].depth + wPts[2].depth + wPts[3].depth) / 4 + 0.05,
-              fill: `rgba(14, 165, 233, ${0.72 + ripple * 0.16})`,
-              stroke: 'rgba(224, 242, 254, 0.25)',
-              lineWidth: 0.5,
-            });
-          }
-
-          // Lớp nước Hồ Hạ & Vùng ngập hạ du (phía Tây đập x < 2.2)
-          if (x2 <= 2.2 && avgH < lowerRiverWaterY) {
-            const isDeepFlood = lowerRiverWaterY - avgH > 0.55;
-            const wPts = [
-              project({ x: x1, y: lowerRiverWaterY, z: z1 }),
-              project({ x: x2, y: lowerRiverWaterY, z: z1 }),
-              project({ x: x2, y: lowerRiverWaterY, z: z2 }),
-              project({ x: x1, y: lowerRiverWaterY, z: z2 }),
-            ];
-            polygons.push({
-              pts: wPts,
-              depth: (wPts[0].depth + wPts[1].depth + wPts[2].depth + wPts[3].depth) / 4 + 0.05,
-              fill:
-                floodRatio > 0.15
-                  ? isDeepFlood
-                    ? 'rgba(2, 132, 199, 0.82)'
-                    : 'rgba(56, 189, 248, 0.65)'
-                  : 'rgba(3, 105, 161, 0.78)',
-              stroke: 'rgba(186, 230, 253, 0.22)',
-              lineWidth: 0.4,
-            });
-          }
+    const skyGeo = new THREE.SphereGeometry(85, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: skyUniforms,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
-      }
-
-      // 2. Vẽ Thành Cắt Địa Tầng 3D (Terrain Skirt) tạo khối Sa Bàn
-      const baseDepthY = -0.8;
-      const drawSkirtEdge = (coords: Array<[number, number]>, shade: string) => {
-        for (let i = 0; i < coords.length - 1; i++) {
-          const [ax, az] = coords[i];
-          const [bx, bz] = coords[i + 1];
-          const pTopA = project({ x: ax, y: getTerrainHeight(ax, az), z: az });
-          const pTopB = project({ x: bx, y: getTerrainHeight(bx, bz), z: bz });
-          const pBotB = project({ x: bx, y: baseDepthY, z: bz });
-          const pBotA = project({ x: ax, y: baseDepthY, z: az });
-          polygons.push({
-            pts: [pTopA, pTopB, pBotB, pBotA],
-            depth: (pTopA.depth + pTopB.depth + pBotA.depth + pBotB.depth) / 4 - 0.1,
-            fill: shade,
-            stroke: 'rgba(15, 23, 42, 0.4)',
-            lineWidth: 0.6,
-          });
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y * 1.15, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.62));
+          float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += uSunColor * pow(sunAmt, 14.0) * 0.35;
+          col += uSunColor * smoothstep(0.9965, 0.9994, sunAmt) * 1.5;
+          // Mây nhẹ trôi trên nền trời
+          float cloud = sin(dir.x * 6.0 + uTime * 0.08) * cos(dir.z * 5.0 - uTime * 0.05);
+          cloud += sin(dir.x * 13.0 - uTime * 0.12) * 0.4;
+          float cloudMask = smoothstep(0.35, 1.1, cloud) * smoothstep(0.04, 0.28, dir.y) * 0.16;
+          col = mix(col, vec3(1.0, 0.98, 0.95), cloudMask);
+          gl_FragColor = vec4(col, 1.0);
         }
-      };
+      `,
+    });
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyMesh);
 
-      const edgeCoordsNegZ: Array<[number, number]> = [];
-      const edgeCoordsPosZ: Array<[number, number]> = [];
-      const edgeCoordsNegX: Array<[number, number]> = [];
-      const edgeCoordsPosX: Array<[number, number]> = [];
-      for (let v = gridMin; v <= gridMax + 0.01; v += step) {
-        const cv = Number(v.toFixed(2));
-        edgeCoordsNegZ.push([cv, gridMin]);
-        edgeCoordsPosZ.push([cv, gridMax - 0.4]);
-        edgeCoordsNegX.push([gridMin, cv]);
-        edgeCoordsPosX.push([gridMax - 0.4, cv]);
-      }
-      drawSkirtEdge(edgeCoordsNegZ, '#4A3222');
-      drawSkirtEdge(edgeCoordsPosZ, '#5C3D2E');
-      drawSkirtEdge(edgeCoordsNegX, '#3E2723');
-      drawSkirtEdge(edgeCoordsPosX, '#6D4C41');
+    // 3. Hệ thống ánh sáng game (Sun DirectionalLight + HemisphereLight + Rim Light)
+    const hemiLight = new THREE.HemisphereLight(0xbbe2ff, 0x2c3b24, 0.82);
+    scene.add(hemiLight);
 
-      // 3. Công trình Đập chính & 3 Cửa Van Tràn Hồ Ea Súp Thượng (x: 2.0..2.6, z: -2.2..3.2)
-      const damH = 3.25;
-      const damSegments = [
-        { z1: -2.2, z2: -0.6, isGate: false },
-        { z1: -0.6, z2: 1.0, isGate: true }, // Khu vực 3 cửa van tràn
-        { z1: 1.0, z2: 3.2, isGate: false },
-      ];
-      for (const seg of damSegments) {
-        const dx1 = 2.05;
-        const dx2 = 2.55;
-        const topY = seg.isGate ? damH - 0.35 : damH;
-        const corners = [
-          { x: dx1, y: topY, z: seg.z1 },
-          { x: dx2, y: topY, z: seg.z1 },
-          { x: dx2, y: topY, z: seg.z2 },
-          { x: dx1, y: topY, z: seg.z2 },
-          { x: dx1, y: 0.9, z: seg.z1 },
-          { x: dx2, y: 0.9, z: seg.z1 },
-          { x: dx2, y: 0.9, z: seg.z2 },
-          { x: dx1, y: 0.9, z: seg.z2 },
-        ].map(project);
+    const sunLight = new THREE.DirectionalLight(0xfff5de, 2.25);
+    sunLight.position.set(18, 22, -12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 65;
+    sunLight.shadow.camera.left = -16;
+    sunLight.shadow.camera.right = 16;
+    sunLight.shadow.camera.top = 16;
+    sunLight.shadow.camera.bottom = -16;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
 
-        const damColor = seg.isGate ? '#E2E8F0' : '#94A3B8';
-        const wallColor = seg.isGate ? '#CBD5E1' : '#64748B';
-        // Mặt trên đập
-        polygons.push({
-          pts: [corners[0], corners[1], corners[2], corners[3]],
-          depth: (corners[0].depth + corners[2].depth) / 2 + 0.15,
-          fill: damColor,
-          stroke: '#334155',
-          lineWidth: 1,
-        });
-        // Mặt trước (phía hạ lưu)
-        polygons.push({
-          pts: [corners[0], corners[3], corners[7], corners[4]],
-          depth: (corners[0].depth + corners[7].depth) / 2 + 0.12,
-          fill: wallColor,
-          stroke: '#334155',
-          lineWidth: 0.8,
-        });
-        // Mặt sau (phía thượng lưu)
-        polygons.push({
-          pts: [corners[1], corners[2], corners[6], corners[5]],
-          depth: (corners[1].depth + corners[6].depth) / 2 + 0.12,
-          fill: wallColor,
-          stroke: '#334155',
-          lineWidth: 0.8,
-        });
+    const rimLight = new THREE.DirectionalLight(0x6eb8ff, 0.48);
+    rimLight.position.set(-14, 10, 14);
+    scene.add(rimLight);
+
+    // 4. Địa hình 3D độ phân giải cao (150x150) + Tô màu sinh thái PBR
+    const TERRAIN_SIZE = 22;
+    const SEG = 150;
+    const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    const tmpColor = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      const vy = sampleTerrainHeight(vx, vz);
+      posAttr.setY(i, vy);
+
+      // Tính độ dốc cục bộ để pha màu đá/đất đỏ bazan vs thảm cỏ/rừng xanh
+      const hx = sampleTerrainHeight(vx + 0.18, vz);
+      const hz = sampleTerrainHeight(vx, vz + 0.18);
+      const slope = Math.hypot(hx - vy, hz - vy) / 0.18;
+
+      if (vy < -0.15) {
+        // Lòng hồ sâu: bùn cát sẫm
+        tmpColor.setRGB(0.14, 0.21, 0.19);
+      } else if (vy < 0.25) {
+        // Bờ suối / bán ngập: đất phù sa vàng nâu
+        tmpColor.setRGB(0.38, 0.34, 0.23);
+      } else if (slope > 0.65) {
+        // Vách dốc: đất đỏ bazan / đá núi Tây Nguyên
+        tmpColor.setRGB(0.39, 0.27, 0.19);
+      } else if (vy > 1.25) {
+        // Đồi rừng khộp TK-293 xanh thẫm
+        tmpColor.setRGB(0.12, 0.34, 0.17);
+      } else {
+        // Đồng bằng & thảm thực vật hạ du xanh tươi
+        const mixG = 0.38 + Math.sin(vx * 0.9 + vz * 0.7) * 0.05;
+        tmpColor.setRGB(0.20, mixG, 0.19);
       }
 
-      // 4. Cây rừng khộp 3D trên đồi Tiểu khu 293
-      const treeSpots: Array<[number, number]> = [
-        [-4.5, 6.2],
-        [-3.0, 7.8],
-        [-1.2, 6.8],
-        [0.4, 8.2],
-        [-2.2, 5.5],
-        [1.5, 6.9],
-        [-5.2, 7.9],
-        [-0.2, 5.8],
-      ];
-      for (const [tx, tz] of treeSpots) {
-        const ty = getTerrainHeight(tx, tz);
-        const top = project({ x: tx, y: ty + 1.05, z: tz });
-        const b1 = project({ x: tx - 0.35, y: ty + 0.15, z: tz - 0.2 });
-        const b2 = project({ x: tx + 0.35, y: ty + 0.15, z: tz - 0.2 });
-        const b3 = project({ x: tx, y: ty + 0.15, z: tz + 0.38 });
-        polygons.push({
-          pts: [top, b1, b2],
-          depth: top.depth + 0.1,
-          fill: isFireAlert ? '#EF4444' : '#15803D',
-          stroke: isFireAlert ? '#7F1D1D' : '#052E16',
-          lineWidth: 0.6,
-        });
-        polygons.push({
-          pts: [top, b2, b3],
-          depth: top.depth + 0.1,
-          fill: isFireAlert ? '#DC2626' : '#166534',
-          stroke: isFireAlert ? '#7F1D1D' : '#052E16',
-          lineWidth: 0.6,
-        });
-      }
+      colors[i * 3] = tmpColor.r;
+      colors[i * 3 + 1] = tmpColor.g;
+      colors[i * 3 + 2] = tmpColor.b;
+    }
 
-      // 5. Cụm Thôn hạ du 3D (Thôn Đoàn Kết, Thôn 5-8, Thôn Bình Lợi)
-      const villageNodes: Array<{ name: string; x: number; z: number }> = [
-        { name: 'T. Đoàn Kết', x: -3.4, z: -2.8 },
-        { name: 'Thôn 5 & 6', x: -5.2, z: -4.2 },
-        { name: 'Thôn 7 & 8', x: -7.0, z: -5.8 },
-        { name: 'T. Bình Lợi', x: -8.6, z: -7.2 },
-      ];
-      const isFloodWarn = iotData.hoThuong.discharge >= 100 || hydraulicModel.totalFloodedAreaHa > 0;
-      const isFloodCrit = iotData.hoThuong.discharge >= 600;
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    terrainGeo.computeVertexNormals();
 
-      for (const vn of villageNodes) {
-        const vy = getTerrainHeight(vn.x, vn.z);
-        const hBox = 0.48;
-        const c1 = project({ x: vn.x - 0.3, y: vy + hBox, z: vn.z - 0.3 });
-        const c2 = project({ x: vn.x + 0.3, y: vy + hBox, z: vn.z - 0.3 });
-        const c3 = project({ x: vn.x + 0.3, y: vy + hBox, z: vn.z + 0.3 });
-        const c4 = project({ x: vn.x - 0.3, y: vy + hBox, z: vn.z + 0.3 });
-        polygons.push({
-          pts: [c1, c2, c3, c4],
-          depth: c1.depth + 0.25,
-          fill: isFloodCrit ? '#EF4444' : isFloodWarn ? '#F59E0B' : '#F8FAFC',
-          stroke: '#0F172A',
-          lineWidth: 1,
-        });
-      }
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.04,
+      flatShading: false,
+    });
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = true;
+    scene.add(terrainMesh);
 
-      // Sắp xếp toàn bộ đa giác theo độ sâu (Painter's Algorithm)
-      polygons.sort((a, b) => a.depth - b.depth);
-      for (const poly of polygons) {
-        ctx.beginPath();
-        ctx.moveTo(poly.pts[0].x, poly.pts[0].y);
-        for (let i = 1; i < poly.pts.length; i++) {
-          ctx.lineTo(poly.pts[i].x, poly.pts[i].y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = poly.fill;
-        ctx.fill();
-        if (poly.stroke) {
-          ctx.strokeStyle = poly.stroke;
-          ctx.lineWidth = poly.lineWidth ?? 0.6;
-          ctx.stroke();
-        }
-      }
+    // Thành cắt địa tầng 3D (Diorama cutaway skirt) bao quanh 4 cạnh
+    const BASE_BOTTOM = -1.65;
+    const skirtVertices: number[] = [];
+    const skirtColors: number[] = [];
+    const half = TERRAIN_SIZE / 2;
 
-      // 6. Hiệu ứng dòng xả lũ qua số cửa van mở thực tế (0, 1, 2, hoặc 3 cửa)
-      const qVal = iotData.hoThuong.discharge;
-      const openGates = qVal >= 600 ? 3 : qVal >= 350 ? 2 : qVal > 0 ? 1 : 0;
-      if (openGates > 0) {
-        const phase = (timeMs * 0.005) % 1;
-        for (let g = 0; g < openGates; g++) {
-          const gz = -0.35 + g * 0.52;
-          for (let s = 0; s < 3; s++) {
-            const t = (s * 0.33 + phase) % 1;
-            const sx = 2.0 - t * 1.4;
-            const sy = upperWaterY - t * 1.25;
-            const pA = project({ x: sx, y: sy, z: gz });
-            const pB = project({ x: sx - 0.35, y: sy - 0.28, z: gz - 0.15 });
-            ctx.beginPath();
-            ctx.moveTo(pA.x, pA.y);
-            ctx.lineTo(pB.x, pB.y);
-            ctx.strokeStyle = 'rgba(224, 242, 254, 0.92)';
-            ctx.lineWidth = qVal >= 600 ? 4.5 : 2.5;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-          }
-        }
-      }
-
-      // 7. Nhãn 3D nổi sắc nét cho các điểm trọng yếu
-      const labels: Array<{ text: string; pos: Vec3; bg: string; fg: string }> = [
-        {
-          text: `Hồ Thượng: ${iotData.hoThuong.elevation}m • Xả ${qVal}m³/s (${openGates} cửa)`,
-          pos: { x: 5.8, y: upperWaterY + 1.15, z: 0.6 },
-          bg: 'rgba(10, 67, 147, 0.92)',
-          fg: '#FFFFFF',
-        },
-        {
-          text: 'Đập Chính & Tràn Xả Lũ',
-          pos: { x: 2.3, y: damH + 0.8, z: 0.2 },
-          bg: 'rgba(30, 41, 59, 0.9)',
-          fg: '#F8FAFC',
-        },
-        {
-          text: `Hồ Hạ (${iotData.hoHa.capacityPct}% • Cấm lồng bè)`,
-          pos: { x: -1.3, y: lowerRiverWaterY + 1.0, z: -1.8 },
-          bg: 'rgba(14, 116, 144, 0.92)',
-          fg: '#E0F2FE',
-        },
-        {
-          text:
-            hydraulicModel.totalFloodedAreaHa > 0
-              ? `Hạ du: Ngập ${hydraulicModel.totalFloodedAreaHa} ha (${hydraulicModel.affectedHouseholds} hộ)`
-              : 'Hạ du 9 thôn: An toàn (0 ha ngập)',
-          pos: { x: -6.0, y: lowerRiverWaterY + 1.25, z: -5.0 },
-          bg: hydraulicModel.totalFloodedAreaHa > 0 ? 'rgba(185, 28, 28, 0.92)' : 'rgba(21, 128, 61, 0.9)',
-          fg: '#FFFFFF',
-        },
-        {
-          text: `Rừng TK-293 (${iotData.tk293.temperature}°C • Khói ${iotData.tk293.smokeCo}ppm)`,
-          pos: { x: -1.5, y: 4.9, z: 7.2 },
-          bg: isFireAlert ? 'rgba(220, 38, 38, 0.95)' : 'rgba(20, 83, 45, 0.92)',
-          fg: '#FFFFFF',
-        },
-      ];
-
-      ctx.font = 'bold 11px sans-serif';
-      for (const lb of labels) {
-        const p = project(lb.pos);
-        const tw = ctx.measureText(lb.text).width;
-        ctx.fillStyle = lb.bg;
-        ctx.beginPath();
-        ctx.roundRect(p.x - tw / 2 - 7, p.y - 11, tw + 14, 20, 6);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-        ctx.fillStyle = lb.fg;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(lb.text, p.x, p.y - 1);
-      }
-
-      ctx.restore();
-      animFrame = requestAnimationFrame(renderScene);
+    const pushSkirtQuad = (x1: number, z1: number, x2: number, z2: number) => {
+      const y1 = sampleTerrainHeight(x1, z1);
+      const y2 = sampleTerrainHeight(x2, z2);
+      // 2 triangles
+      skirtVertices.push(
+        x1, y1, z1, x1, BASE_BOTTOM, z1, x2, y2, z2,
+        x2, y2, z2, x1, BASE_BOTTOM, z1, x2, BASE_BOTTOM, z2
+      );
+      const topC = [0.24, 0.19, 0.15];
+      const botC = [0.07, 0.09, 0.13];
+      skirtColors.push(
+        ...topC, ...botC, ...topC,
+        ...topC, ...botC, ...botC
+      );
     };
 
-    animFrame = requestAnimationFrame(renderScene);
-    return () => cancelAnimationFrame(animFrame);
-  }, [isOpen, yaw, pitch, zoom, iotData, hydraulicModel]);
+    const step = TERRAIN_SIZE / SEG;
+    for (let i = 0; i < SEG; i++) {
+      const a = -half + i * step;
+      const b = a + step;
+      pushSkirtQuad(a, half, b, half); // Nam
+      pushSkirtQuad(b, -half, a, -half); // Bắc
+      pushSkirtQuad(half, b, half, a); // Đông
+      pushSkirtQuad(-half, a, -half, b); // Tây
+    }
+
+    const skirtGeo = new THREE.BufferGeometry();
+    skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(skirtVertices, 3));
+    skirtGeo.setAttribute('color', new THREE.Float32BufferAttribute(skirtColors, 3));
+    skirtGeo.computeVertexNormals();
+    const skirtMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.08,
+    });
+    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+    scene.add(skirtMesh);
+
+    // Đế sa bàn kim loại tối màu bên dưới
+    const plinthGeo = new THREE.BoxGeometry(TERRAIN_SIZE + 0.5, 0.35, TERRAIN_SIZE + 0.5);
+    const plinthMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1322,
+      roughness: 0.4,
+      metalness: 0.65,
+    });
+    const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
+    plinthMesh.position.y = BASE_BOTTOM - 0.18;
+    scene.add(plinthMesh);
+
+    // 5. Mặt nước GLSL động (Hồ Thượng + Hạ du) với sóng, Fresnel, ánh nắng lấp lánh
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() },
+      uDeepColor: { value: new THREE.Color(0x064e6e) },
+      uShallowColor: { value: new THREE.Color(0x18a2c8) },
+      uFoamColor: { value: new THREE.Color(0xe6f8ff) },
+      uOpacity: { value: 0.84 },
+    };
+
+    const createWaterMaterial = () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: {
+          uTime: waterUniforms.uTime,
+          uSunDir: waterUniforms.uSunDir,
+          uDeepColor: { value: waterUniforms.uDeepColor.value.clone() },
+          uShallowColor: { value: waterUniforms.uShallowColor.value.clone() },
+          uFoamColor: waterUniforms.uFoamColor,
+          uOpacity: { value: 0.84 },
+        },
+        vertexShader: `
+          uniform float uTime;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying float vWave;
+          void main() {
+            vec3 p = position;
+            float w1 = sin(p.x * 2.2 + uTime * 2.1) * cos(p.z * 1.9 - uTime * 1.6) * 0.025;
+            float w2 = sin((p.x + p.z) * 4.5 - uTime * 3.0) * 0.012;
+            p.y += w1 + w2;
+            vWave = w1 + w2;
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vWorldPos = wp.xyz;
+            // Normal xấp xỉ cho gợn sóng phản chiếu ánh nắng
+            float dx = cos(p.x * 2.2 + uTime * 2.1) * 0.055;
+            float dz = -sin(p.z * 1.9 - uTime * 1.6) * 0.048;
+            vNormal = normalize(vec3(-dx, 1.0, -dz));
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uSunDir;
+          uniform vec3 uDeepColor;
+          uniform vec3 uShallowColor;
+          uniform vec3 uFoamColor;
+          uniform float uOpacity;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying float vWave;
+          void main() {
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            vec3 N = normalize(vNormal);
+            vec3 L = normalize(uSunDir);
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+            vec3 baseCol = mix(uDeepColor, uShallowColor, clamp(0.45 + vWave * 10.0, 0.0, 1.0));
+            vec3 skyRefl = vec3(0.65, 0.86, 0.98);
+            vec3 col = mix(baseCol, skyRefl, fresnel * 0.55);
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0), 96.0);
+            col += vec3(1.0, 0.96, 0.86) * spec * 1.25;
+            float foam = smoothstep(0.022, 0.036, vWave);
+            col = mix(col, uFoamColor, foam * 0.35);
+            gl_FragColor = vec4(col, uOpacity);
+          }
+        `,
+      });
+
+    // Mặt nước Hồ Ea Súp Thượng (chỉ nằm phía Đông đập x >= 2.8)
+    const upperWaterGeo = new THREE.PlaneGeometry(8.2, 9.6, 48, 48);
+    upperWaterGeo.rotateX(-Math.PI / 2);
+    const upperWaterMat = createWaterMaterial();
+    const upperWaterMesh = new THREE.Mesh(upperWaterGeo, upperWaterMat);
+    upperWaterMesh.position.set(6.9, 0.45, 0.9);
+    scene.add(upperWaterMesh);
+
+    // Mặt nước Hạ du & Hồ Hạ & Hồ Trung Chuyển (phía Tây đập x <= 2.3)
+    const lowerWaterGeo = new THREE.PlaneGeometry(13.2, 16.5, 64, 64);
+    lowerWaterGeo.rotateX(-Math.PI / 2);
+    const lowerWaterMat = createWaterMaterial();
+    const lowerWaterMesh = new THREE.Mesh(lowerWaterGeo, lowerWaterMat);
+    lowerWaterMesh.position.set(-4.3, 0.12, -2.6);
+    scene.add(lowerWaterMesh);
+
+    // 6. Đập chính Ea Súp Thượng & 3 Cửa van tràn nâng hạ động
+    const damGroup = new THREE.Group();
+    damGroup.position.set(2.55, 0, 0.4);
+    scene.add(damGroup);
+
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.72,
+      metalness: 0.12,
+    });
+    const darkConcreteMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.8,
+      metalness: 0.15,
+    });
+
+    // Thân đập chính
+    const damBodyGeo = new THREE.BoxGeometry(0.95, 1.55, 5.4);
+    const damBody = new THREE.Mesh(damBodyGeo, concreteMat);
+    damBody.position.set(0, 0.25, 0);
+    damBody.castShadow = true;
+    damBody.receiveShadow = true;
+    damGroup.add(damBody);
+
+    // Mặt cầu đập & lan can
+    const damRoadGeo = new THREE.BoxGeometry(1.15, 0.14, 5.6);
+    const damRoad = new THREE.Mesh(damRoadGeo, darkConcreteMat);
+    damRoad.position.set(0, 1.04, 0);
+    damRoad.castShadow = true;
+    damGroup.add(damRoad);
+
+    // 4 Trụ pin bê tông chia 3 khoang cửa tràn
+    const gateMeshes: THREE.Mesh[] = [];
+    const gateOffsets = [-0.95, 0, 0.95];
+    const pierOffsets = [-1.45, -0.48, 0.48, 1.45];
+
+    pierOffsets.forEach((pz) => {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.85, 0.22), concreteMat);
+      pier.position.set(0, 0.55, pz);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      damGroup.add(pier);
+    });
+
+    const gateMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.42,
+      metalness: 0.55,
+    });
+
+    gateOffsets.forEach((gz) => {
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.74), gateMat);
+      gate.position.set(-0.46, 0.52, gz);
+      gate.castShadow = true;
+      damGroup.add(gate);
+      gateMeshes.push(gate);
+    });
+
+    // Đèn báo hiệu trên đỉnh đập
+    const damBeaconMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x22c55e,
+      emissiveIntensity: 1.8,
+    });
+    const damBeacon1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), damBeaconMat);
+    damBeacon1.position.set(0, 1.58, -1.45);
+    damGroup.add(damBeacon1);
+    const damBeacon2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), damBeaconMat);
+    damBeacon2.position.set(0, 1.58, 1.45);
+    damGroup.add(damBeacon2);
+
+    // 7. Hệ thống hạt bọt trắng xả lũ 3D (Waterfall & Spray Particles)
+    const SPRAY_COUNT = 320;
+    const sprayPositions = new Float32Array(SPRAY_COUNT * 3);
+    const sprayLife = new Float32Array(SPRAY_COUNT);
+    const sprayGateIdx = new Uint8Array(SPRAY_COUNT);
+    for (let i = 0; i < SPRAY_COUNT; i++) {
+      sprayLife[i] = Math.random();
+      sprayGateIdx[i] = i % 3;
+    }
+    const sprayGeo = new THREE.BufferGeometry();
+    sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
+    const sprayMat = new THREE.PointsMaterial({
+      color: 0xe0f7ff,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const sprayPoints = new THREE.Points(sprayGeo, sprayMat);
+    scene.add(sprayPoints);
+
+    // 8. Rừng khộp Tiểu khu 293 (InstancedMesh cây 3D đổ bóng)
+    const TREE_COUNT = 340;
+    const trunkGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.34, 6);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.9 });
+    const crownGeo = new THREE.ConeGeometry(0.24, 0.62, 7);
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x196127, roughness: 0.8 });
+
+    const trunksInst = new THREE.InstancedMesh(trunkGeo, trunkMat, TREE_COUNT);
+    const crownsInst = new THREE.InstancedMesh(crownGeo, crownMat, TREE_COUNT);
+    trunksInst.castShadow = true;
+    crownsInst.castShadow = true;
+    crownsInst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const treeBases: { x: number; y: number; z: number; scale: number; phase: number }[] = [];
+    let placed = 0;
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    while (placed < TREE_COUNT) {
+      const tx = -9.8 + rand() * 19.6;
+      const tz = -9.8 + rand() * 19.6;
+      const ty = sampleTerrainHeight(tx, tz);
+      // Đặt cây ở vùng đồi rừng TK-293 phía Nam hoặc các dãy đồi cao (tránh lòng hồ và sông)
+      const inForestHill = tz > 3.6 && tx > -8.5 && tx < 5.5 && ty > 0.72;
+      const inNorthRidge = tz < -5.8 && tx > 0.5 && ty > 0.85;
+      if (inForestHill || inNorthRidge) {
+        const sc = 0.78 + rand() * 0.65;
+        treeBases.push({ x: tx, y: ty, z: tz, scale: sc, phase: rand() * Math.PI * 2 });
+        dummy.position.set(tx, ty + 0.16 * sc, tz);
+        dummy.scale.setScalar(sc);
+        dummy.rotation.y = rand() * Math.PI * 2;
+        dummy.updateMatrix();
+        trunksInst.setMatrixAt(placed, dummy.matrix);
+
+        dummy.position.set(tx, ty + 0.52 * sc, tz);
+        dummy.updateMatrix();
+        crownsInst.setMatrixAt(placed, dummy.matrix);
+        placed++;
+      }
+    }
+    scene.add(trunksInst);
+    scene.add(crownsInst);
+
+    // Hạt khói/tàn lửa 3D tại Tiểu khu 293 (hiện khi nhiệt độ/khói cao)
+    const FIRE_COUNT = 90;
+    const firePos = new Float32Array(FIRE_COUNT * 3);
+    const fireLife = new Float32Array(FIRE_COUNT);
+    for (let i = 0; i < FIRE_COUNT; i++) fireLife[i] = Math.random();
+    const fireGeo = new THREE.BufferGeometry();
+    fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
+    const fireMat = new THREE.PointsMaterial({
+      color: 0xff6b2b,
+      size: 0.24,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const firePoints = new THREE.Points(fireGeo, fireMat);
+    scene.add(firePoints);
+
+    // 9. Cụm nhà 3D vùng hạ du (9 thôn trọng điểm) + đèn cửa sổ
+    const villageCoords = [
+      { x: -1.8, z: -0.7, name: 'Thôn Đoàn Kết' },
+      { x: -3.2, z: -2.0, name: 'Thôn 5' },
+      { x: -4.6, z: -3.1, name: 'Thôn 6' },
+      { x: -5.8, z: -4.2, name: 'Thôn 7' },
+      { x: -7.0, z: -5.4, name: 'Thôn 8' },
+      { x: -8.1, z: -6.3, name: 'Thôn 9' },
+      { x: -8.9, z: -7.2, name: 'Thôn 10' },
+      { x: -6.5, z: -2.5, name: 'Thôn 11' },
+      { x: -4.1, z: -1.1, name: 'Thôn Bình Lợi' },
+    ];
+
+    const houseWallMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.7,
+      emissive: 0xffb347,
+      emissiveIntensity: 0,
+    });
+    const houseRoofSafeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.65 });
+    const houseRoofFloodMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.45,
+      roughness: 0.5,
+    });
+
+    const houseGroups: { group: THREE.Group; roof: THREE.Mesh; baseY: number }[] = [];
+    villageCoords.forEach((v) => {
+      for (let k = 0; k < 3; k++) {
+        const hx = v.x + (k - 1) * 0.42;
+        const hz = v.z + ((k % 2) - 0.5) * 0.36;
+        const hy = sampleTerrainHeight(hx, hz);
+
+        const hg = new THREE.Group();
+        hg.position.set(hx, hy, hz);
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.24), houseWallMat);
+        body.position.y = 0.11;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        hg.add(body);
+
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.16, 4), houseRoofSafeMat);
+        roof.position.y = 0.29;
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        hg.add(roof);
+
+        scene.add(hg);
+        houseGroups.push({ group: hg, roof, baseY: hy });
+      }
+    });
+
+    // 10. Trụ tháp cảm biến IoT 3D tại 4 trạm trọng điểm
+    const stationPoints = [
+      { x: 6.9, z: 1.2, color: 0x38bdf8 }, // Hồ Thượng
+      { x: -1.5, z: -1.8, color: 0x22d3ee }, // Hồ Hạ
+      { x: -3.8, z: -3.5, color: 0x10b981 }, // Hồ Trung Chuyển
+      { x: -1.9, z: 7.4, color: 0xf59e0b }, // TK-293
+    ];
+    stationPoints.forEach((st) => {
+      const sy = Math.max(0.25, sampleTerrainHeight(st.x, st.z));
+      const mast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.05, 0.95, 8),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.3 })
+      );
+      mast.position.set(st.x, sy + 0.47, st.z);
+      mast.castShadow = true;
+      scene.add(mast);
+
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 14, 14),
+        new THREE.MeshStandardMaterial({
+          color: st.color,
+          emissive: st.color,
+          emissiveIntensity: 1.4,
+        })
+      );
+      orb.position.set(st.x, sy + 0.98, st.z);
+      scene.add(orb);
+    });
+
+    // Resize observer
+    const handleResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 1000;
+      const h = container.clientHeight || 620;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', handleResize);
+
+    // 11. Vòng lặp Render 60fps
+    let rafId = 0;
+    const clock = new THREE.Clock();
+    const projVec = new THREE.Vector3();
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+      const s = simStateRef.current;
+
+      // Cập nhật ánh sáng theo thời gian trong ngày (Ngày / Hoàng hôn / Đêm)
+      if (s.timeOfDay === 'DAY') {
+        skyUniforms.uTopColor.value.setHex(0x1e64b8);
+        skyUniforms.uHorizonColor.value.setHex(0x88c5ee);
+        skyUniforms.uSunDir.value.set(0.55, 0.62, -0.35).normalize();
+        skyUniforms.uSunColor.value.setHex(0xfff1c9);
+        sunLight.position.set(18, 22, -12);
+        sunLight.color.setHex(0xfff5de);
+        sunLight.intensity = 2.25;
+        hemiLight.intensity = 0.85;
+        (scene.fog as THREE.FogExp2).color.setHex(0x82bde4);
+        houseWallMat.emissiveIntensity = 0.0;
+      } else if (s.timeOfDay === 'SUNSET') {
+        skyUniforms.uTopColor.value.setHex(0x2d2459);
+        skyUniforms.uHorizonColor.value.setHex(0xf97316);
+        skyUniforms.uSunDir.value.set(0.75, 0.18, -0.45).normalize();
+        skyUniforms.uSunColor.value.setHex(0xff9e44);
+        sunLight.position.set(22, 7, -14);
+        sunLight.color.setHex(0xff9e44);
+        sunLight.intensity = 2.05;
+        hemiLight.intensity = 0.55;
+        (scene.fog as THREE.FogExp2).color.setHex(0xc96a38);
+        houseWallMat.emissiveIntensity = 0.45;
+      } else {
+        skyUniforms.uTopColor.value.setHex(0x040814);
+        skyUniforms.uHorizonColor.value.setHex(0x0f1f3d);
+        skyUniforms.uSunDir.value.set(-0.4, 0.68, 0.35).normalize();
+        skyUniforms.uSunColor.value.setHex(0x9ec5ff);
+        sunLight.position.set(-14, 20, 12);
+        sunLight.color.setHex(0x88b4ff);
+        sunLight.intensity = 0.72;
+        hemiLight.intensity = 0.28;
+        (scene.fog as THREE.FogExp2).color.setHex(0x0a162b);
+        houseWallMat.emissiveIntensity = 0.95;
+      }
+
+      skyUniforms.uTime.value = t;
+      waterUniforms.uTime.value = t;
+      waterUniforms.uSunDir.value.copy(skyUniforms.uSunDir.value);
+
+      // Camera Fly-to mượt mà hoặc Auto-Rotate
+      if (cameraFlyRef.current.active) {
+        camera.position.lerp(cameraFlyRef.current.targetPos, 0.08);
+        controls.target.lerp(cameraFlyRef.current.targetLook, 0.08);
+        if (
+          camera.position.distanceTo(cameraFlyRef.current.targetPos) < 0.08 &&
+          controls.target.distanceTo(cameraFlyRef.current.targetLook) < 0.08
+        ) {
+          cameraFlyRef.current.active = false;
+        }
+      }
+      controls.autoRotate = s.autoRotate;
+      controls.autoRotateSpeed = 1.1;
+      controls.update();
+
+      // Đồng bộ mực nước Hồ Thượng & Hạ du theo dữ liệu Thủy văn thực tế
+      const zNorm = Math.max(0, Math.min(1, (s.hoThuongZ - 205.4) / (219.8 - 205.4)));
+      const qNorm = Math.min(1, s.dischargeQ / 1628);
+      const isFlood = s.dischargeQ >= 100;
+
+      const upperY = -0.15 + zNorm * 1.05;
+      upperWaterMesh.position.y = upperY;
+
+      const lowerY = -0.25 + qNorm * 0.68 + (isFlood ? 0.14 : 0);
+      lowerWaterMesh.position.y = lowerY;
+
+      // Đổi màu nước hạ du sang phù sa đục khi xả lũ lớn
+      if (s.dischargeQ >= 600) {
+        lowerWaterMat.uniforms.uDeepColor.value.setHex(0x7c4a1e);
+        lowerWaterMat.uniforms.uShallowColor.value.setHex(0xd97706);
+      } else if (s.dischargeQ >= 100) {
+        lowerWaterMat.uniforms.uDeepColor.value.setHex(0x0e5a6f);
+        lowerWaterMat.uniforms.uShallowColor.value.setHex(0xca8a04);
+      } else {
+        lowerWaterMat.uniforms.uDeepColor.value.setHex(0x064e6e);
+        lowerWaterMat.uniforms.uShallowColor.value.setHex(0x18a2c8);
+      }
+
+      // Nâng hạ 3 cửa van tràn trên đập theo lưu lượng Q
+      const gatesOpen = s.dischargeQ >= 600 ? 3 : s.dischargeQ >= 350 ? 2 : s.dischargeQ >= 20 ? 1 : 0;
+      gateMeshes.forEach((gm, idx) => {
+        const targetGateY = idx < gatesOpen ? 0.92 : 0.44;
+        gm.position.y += (targetGateY - gm.position.y) * 0.12;
+      });
+
+      // Đèn hiệu trên đập nhấp nháy đỏ/cam khi xả lũ
+      if (s.dischargeQ >= 600) {
+        const blink = 0.6 + Math.sin(t * 9) * 0.4;
+        damBeaconMat.color.setHex(0xef4444);
+        damBeaconMat.emissive.setHex(0xef4444);
+        damBeaconMat.emissiveIntensity = 1.5 + blink * 2.0;
+      } else if (s.dischargeQ >= 100) {
+        damBeaconMat.color.setHex(0xf59e0b);
+        damBeaconMat.emissive.setHex(0xf59e0b);
+        damBeaconMat.emissiveIntensity = 1.6;
+      } else {
+        damBeaconMat.color.setHex(0x22c55e);
+        damBeaconMat.emissive.setHex(0x22c55e);
+        damBeaconMat.emissiveIntensity = 1.3;
+      }
+
+      // Cập nhật hạt bọt nước xả tràn 3D
+      const sprayAttr = sprayGeo.attributes.position as THREE.BufferAttribute;
+      if (gatesOpen > 0 && s.dischargeQ > 0) {
+        sprayMat.opacity = Math.min(0.92, 0.35 + qNorm * 0.65);
+        for (let i = 0; i < SPRAY_COUNT; i++) {
+          const gIdx = sprayGateIdx[i];
+          if (gIdx >= gatesOpen) {
+            sprayAttr.setXYZ(i, 0, -50, 0);
+            continue;
+          }
+          sprayLife[i] += dt * (1.2 + qNorm * 2.2);
+          if (sprayLife[i] >= 1) sprayLife[i] = 0;
+          const p = sprayLife[i];
+          const gx = 2.05 - p * (1.6 + qNorm * 1.4);
+          const gy = 0.68 - p * p * 0.78 + Math.sin(p * 12 + i) * 0.05;
+          const gz = 0.4 + gateOffsets[gIdx] + Math.sin(i * 1.7) * (0.14 + p * 0.32);
+          sprayAttr.setXYZ(i, gx, Math.max(lowerY + 0.04, gy), gz);
+        }
+      } else {
+        sprayMat.opacity = 0;
+      }
+      sprayAttr.needsUpdate = true;
+
+      // Cập nhật trạng thái mái nhà hạ du nếu nước ngập tới
+      houseGroups.forEach((hg) => {
+        const flooded = lowerY > hg.baseY + 0.02;
+        hg.roof.material = flooded ? houseRoofFloodMat : houseRoofSafeMat;
+      });
+
+      // Cập nhật hạt cháy/khói TK-293 khi có nguy cơ cao
+      const fireRisk = s.tk293Temp >= 36 || s.tk293Smoke >= 25;
+      fireMat.opacity = fireRisk ? 0.78 : 0;
+      if (fireRisk) {
+        const fAttr = fireGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < FIRE_COUNT; i++) {
+          fireLife[i] += dt * 0.65;
+          if (fireLife[i] >= 1) fireLife[i] = 0;
+          const p = fireLife[i];
+          const fx = -1.9 + Math.sin(i * 2.1 + t) * (0.25 + p * 0.65);
+          const fz = 7.4 + Math.cos(i * 1.7 + t) * (0.25 + p * 0.55);
+          const fy = 1.65 + p * 2.4;
+          fAttr.setXYZ(i, fx, fy, fz);
+        }
+        fAttr.needsUpdate = true;
+      }
+
+      // Render WebGL Scene
+      renderer.render(scene, camera);
+
+      // Chiếu tọa độ 3D -> 2D cho các nhãn HUD sắc nét
+      const cw = container.clientWidth || width;
+      const ch = container.clientHeight || height;
+      const labels: HudLabelItem[] = [
+        {
+          id: 'hoThuong',
+          title: 'Hồ Ea Súp Thượng',
+          subtitle: `${s.hoThuongZ.toFixed(2)} m`,
+          worldPos: new THREE.Vector3(7.0, upperY + 0.9, 1.2),
+          tone: s.dischargeQ >= 600 ? 'red' : s.dischargeQ >= 100 ? 'amber' : 'cyan',
+        },
+        {
+          id: 'dam',
+          title: `Đập chính (${gatesOpen}/3 cửa)`,
+          subtitle: `${s.dischargeQ.toLocaleString('vi-VN')} m³/s`,
+          worldPos: new THREE.Vector3(2.55, 2.05, 0.4),
+          tone: s.dischargeQ >= 600 ? 'red' : s.dischargeQ >= 100 ? 'amber' : 'emerald',
+        },
+        {
+          id: 'hoHa',
+          title: 'Hồ Ea Súp Hạ',
+          subtitle: `${s.hoHaZ.toFixed(2)} m · Cấm lồng bè`,
+          worldPos: new THREE.Vector3(-1.5, lowerY + 0.9, -1.8),
+          tone: 'cyan',
+        },
+        {
+          id: 'tk293',
+          title: 'Rừng TK-293',
+          subtitle: `${s.tk293Temp.toFixed(1)}°C · ${s.tk293Smoke} ppm`,
+          worldPos: new THREE.Vector3(-1.9, 2.5, 7.4),
+          tone: fireRisk ? 'red' : 'emerald',
+        },
+        {
+          id: 'downstream',
+          title: 'Hạ du 9 Thôn',
+          subtitle: s.floodTotalHa > 0 ? `${s.affectedHouseholds} hộ ảnh hưởng` : 'An toàn',
+          worldPos: new THREE.Vector3(-6.8, lowerY + 1.0, -5.2),
+          tone: s.floodTotalHa > 300 ? 'red' : s.floodTotalHa > 0 ? 'amber' : 'emerald',
+        },
+      ];
+
+      labels.forEach((lbl) => {
+        const el = labelRefs.current[lbl.id];
+        if (!el) return;
+        projVec.copy(lbl.worldPos).project(camera);
+        if (projVec.z > 1) {
+          el.style.opacity = '0';
+          return;
+        }
+        const sx = (projVec.x * 0.5 + 0.5) * cw;
+        const sy = (-projVec.y * 0.5 + 0.5) * ch;
+        el.style.transform = `translate(-50%, -100%) translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+        el.style.opacity = '1';
+      });
+    };
+
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', handleResize);
+      controls.removeEventListener('start', cancelFly);
+      controls.dispose();
+      terrainGeo.dispose();
+      terrainMat.dispose();
+      skirtGeo.dispose();
+      skirtMat.dispose();
+      plinthGeo.dispose();
+      plinthMat.dispose();
+      upperWaterGeo.dispose();
+      upperWaterMat.dispose();
+      lowerWaterGeo.dispose();
+      lowerWaterMat.dispose();
+      sprayGeo.dispose();
+      sprayMat.dispose();
+      fireGeo.dispose();
+      fireMat.dispose();
+      skyGeo.dispose();
+      skyMat.dispose();
+      renderer.dispose();
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const isAlert = iotData.hoThuong.discharge >= 100;
+  const isEmergency = iotData.hoThuong.discharge >= 600;
+  const openGates =
+    iotData.hoThuong.discharge >= 600
+      ? 3
+      : iotData.hoThuong.discharge >= 350
+      ? 2
+      : iotData.hoThuong.discharge >= 20
+      ? 1
+      : 0;
+  const fireRisk = iotData.tk293.temperature >= 36 || iotData.tk293.smokeCo >= 25;
+
   return (
-    <div
-      className="fixed inset-0 z-[9990] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        className="bg-white border-2 border-[#0A4393] rounded-2xl max-w-6xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[95vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="bg-gradient-to-r from-[#091B3A] via-[#0A4393] to-[#14532D] text-white px-4 py-3 flex items-center justify-between">
+    <div className="fixed inset-0 z-[2000] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-6xl bg-slate-900 border border-cyan-500/35 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh]">
+        {/* Header chuẩn phong cách Game Simulation */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 border-b border-cyan-500/25">
           <div className="flex items-center gap-2.5">
-            <Box className="w-5 h-5 text-sky-300 shrink-0" />
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
+              <Box className="w-5 h-5 text-white" />
+            </div>
             <div>
-              <h3 className="text-sm sm:text-base font-extrabold">
-                SA BÀN 3D ĐỊA HÌNH, ĐẬP THỦY NÔNG &amp; NGẬP LỤT XÃ EA SÚP
-              </h3>
-              <p className="text-[11px] text-blue-100">
-                Chuẩn hướng Đông-Nam (Hồ Thượng &amp; Đập 3 cửa tràn) → Tây-Bắc (Hồ Hạ &amp; 9 thôn hạ du) • Nam (Đồi rừng TK-293)
+              <h2 className="text-white font-bold text-sm sm:text-base flex items-center gap-2">
+                SA BÀN 3D WEBGL THỦY VĂN & ĐỊA HÌNH EA SÚP
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/35 font-semibold inline-flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> 3D Engine PBR
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-300">
+                Đổ bóng thời gian thực • Nước phản chiếu GLSL • 3 cửa van đập chính • Rừng TK-293 & 9 thôn hạ du
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/20 text-white cursor-pointer"
-            aria-label="Đóng Mô hình 3D"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {/* Chuyển ánh sáng Ngày / Hoàng hôn / Đêm */}
+            <div className="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5">
+              <button
+                onClick={() => setTimeOfDay('DAY')}
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition ${
+                  timeOfDay === 'DAY' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+                title="Ban ngày"
+              >
+                <Sun className="w-3.5 h-3.5" /> Ngày
+              </button>
+              <button
+                onClick={() => setTimeOfDay('SUNSET')}
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition ${
+                  timeOfDay === 'SUNSET'
+                    ? 'bg-orange-500 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+                title="Hoàng hôn"
+              >
+                <Sunset className="w-3.5 h-3.5" /> Chiều
+              </button>
+              <button
+                onClick={() => setTimeOfDay('NIGHT')}
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition ${
+                  timeOfDay === 'NIGHT'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+                title="Ban đêm"
+              >
+                <Moon className="w-3.5 h-3.5" /> Đêm
+              </button>
+            </div>
+
+            <button
+              onClick={() => setAutoRotate((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition ${
+                autoRotate
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{autoRotate ? 'Dừng xoay' : 'Tự xoay'}</span>
+            </button>
+            <button
+              onClick={() => applyCameraPreset('ALL')}
+              className="p-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700"
+              title="Đặt lại góc nhìn"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-red-600/85 hover:bg-red-600 text-white"
+              title="Đóng mô hình 3D"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Canvas 3D */}
-        <div className="relative w-full h-[360px] sm:h-[460px] bg-slate-950 select-none">
-          <canvas
-            ref={canvasRef}
-            className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
-            onPointerDown={(e) => {
-              dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
-              (e.target as HTMLElement).setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              if (!dragRef.current.active) return;
-              const dx = e.clientX - dragRef.current.lastX;
-              const dy = e.clientY - dragRef.current.lastY;
-              dragRef.current.lastX = e.clientX;
-              dragRef.current.lastY = e.clientY;
-              setYaw((y) => y + dx * 0.008);
-              setPitch((p) => Math.max(0.18, Math.min(1.25, p + dy * 0.008)));
-            }}
-            onPointerUp={() => {
-              dragRef.current.active = false;
-            }}
-            onWheel={(e) => {
-              e.preventDefault();
-              setZoom((z) => Math.max(0.65, Math.min(2.1, z - e.deltaY * 0.001)));
-            }}
-          />
+        {/* Viewport WebGL 3D */}
+        <div className="relative flex-1 min-h-[380px] sm:min-h-[490px] bg-slate-950 overflow-hidden select-none">
+          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-          {/* Preset Góc nhìn 3D (Top Left) */}
-          <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 max-w-[65%]">
-            <span className="px-2 py-1 rounded-lg bg-slate-900/80 text-sky-300 text-[10px] font-bold flex items-center gap-1 border border-white/15">
-              <Camera className="w-3 h-3" /> Góc nhìn:
-            </span>
+          {/* Các nhãn 3D-to-2D sắc nét */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {[
+              {
+                id: 'hoThuong',
+                title: 'Hồ Ea Súp Thượng',
+                sub: `${iotData.hoThuong.elevation.toFixed(2)} m`,
+                cls: isEmergency
+                  ? 'border-red-400/70 bg-red-950/85 text-red-100'
+                  : isAlert
+                  ? 'border-amber-400/70 bg-amber-950/85 text-amber-100'
+                  : 'border-cyan-400/70 bg-slate-900/85 text-cyan-100',
+              },
+              {
+                id: 'dam',
+                title: `Đập chính (${openGates}/3 cửa)`,
+                sub: `${iotData.hoThuong.discharge.toLocaleString('vi-VN')} m³/s`,
+                cls: isEmergency
+                  ? 'border-red-400/70 bg-red-950/85 text-red-100'
+                  : isAlert
+                  ? 'border-amber-400/70 bg-amber-950/85 text-amber-100'
+                  : 'border-emerald-400/70 bg-slate-900/85 text-emerald-100',
+              },
+              {
+                id: 'hoHa',
+                title: 'Hồ Ea Súp Hạ',
+                sub: `${iotData.hoHa.elevation.toFixed(2)} m · Cấm lồng bè`,
+                cls: 'border-cyan-400/70 bg-slate-900/85 text-cyan-100',
+              },
+              {
+                id: 'tk293',
+                title: 'Rừng TK-293',
+                sub: `${iotData.tk293.temperature.toFixed(1)}°C · ${iotData.tk293.smokeCo} ppm`,
+                cls: fireRisk
+                  ? 'border-orange-400/80 bg-red-950/85 text-orange-100'
+                  : 'border-emerald-400/70 bg-slate-900/85 text-emerald-100',
+              },
+              {
+                id: 'downstream',
+                title: 'Hạ du 9 Thôn',
+                sub:
+                  hydraulicModel.totalFloodedAreaHa > 0
+                    ? `${hydraulicModel.affectedHouseholds} hộ ngập`
+                    : 'An toàn',
+                cls:
+                  hydraulicModel.totalFloodedAreaHa > 300
+                    ? 'border-red-400/70 bg-red-950/85 text-red-100'
+                    : hydraulicModel.totalFloodedAreaHa > 0
+                    ? 'border-amber-400/70 bg-amber-950/85 text-amber-100'
+                    : 'border-emerald-400/70 bg-slate-900/85 text-emerald-100',
+              },
+            ].map((item) => (
+              <div
+                key={item.id}
+                ref={(el) => {
+                  labelRefs.current[item.id] = el;
+                }}
+                className={`absolute top-0 left-0 px-2.5 py-1 rounded-lg border backdrop-blur-md shadow-lg transition-opacity duration-150 ${item.cls}`}
+              >
+                <div className="text-[11px] font-bold leading-tight whitespace-nowrap">
+                  {item.title}
+                </div>
+                <div className="text-[10px] opacity-90 whitespace-nowrap">{item.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* 4 nút góc nhìn nhanh */}
+          <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
             {(
               [
                 { id: 'ALL', label: 'Toàn lưu vực' },
@@ -641,12 +1162,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
             ).map((p) => (
               <button
                 key={p.id}
-                type="button"
                 onClick={() => applyCameraPreset(p.id)}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold backdrop-blur-md border transition ${
                   activePreset === p.id
-                    ? 'bg-[#0A4393] text-white border-sky-300'
-                    : 'bg-slate-900/75 text-slate-200 border-white/20 hover:bg-slate-800'
+                    ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-lg shadow-cyan-500/25'
+                    : 'bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800'
                 }`}
               >
                 {p.label}
@@ -654,120 +1174,99 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
             ))}
           </div>
 
-          {/* Camera Controls (Top Right) */}
-          <div className="absolute top-3 right-3 flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAutoRotate((v) => !v)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 border border-white/20 cursor-pointer"
-            >
-              {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{autoRotate ? 'Dừng' : 'Tự xoay'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.1, z + 0.15))}
-              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/20 cursor-pointer"
-              title="Phóng to"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.65, z - 0.15))}
-              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/20 cursor-pointer"
-              title="Thu nhỏ"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyCameraPreset('ALL')}
-              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/20 cursor-pointer"
-              title="Đặt lại góc nhìn"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
+          {/* HUD thông số góc trên phải */}
+          <div className="absolute top-3 right-3 bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 text-[11px] text-slate-200 space-y-1 max-w-[235px] z-10">
+            <div className="flex items-center justify-between gap-2 font-semibold text-white">
+              <span className="flex items-center gap-1">
+                <Compass className="w-3.5 h-3.5 text-cyan-400" />
+                {scenarioId ? `Kịch bản ${scenarioId}` : 'Vận hành thực tế'}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] ${
+                  isEmergency
+                    ? 'bg-red-500/25 text-red-300'
+                    : isAlert
+                    ? 'bg-amber-500/25 text-amber-300'
+                    : 'bg-emerald-500/25 text-emerald-300'
+                }`}
+              >
+                {isEmergency ? 'BĐ III' : isAlert ? 'Cảnh báo' : 'An toàn'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Hồ Thượng (Z):</span>
+              <span className="font-bold text-cyan-300">{iotData.hoThuong.elevation.toFixed(2)} m</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Xả tràn ({openGates}/3 cửa):</span>
+              <span className="font-bold text-amber-300">
+                {iotData.hoThuong.discharge.toLocaleString('vi-VN')} m³/s
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Ngập hạ du:</span>
+              <span className="font-bold text-rose-300">
+                {hydraulicModel.totalFloodedAreaHa.toFixed(1)} ha · {hydraulicModel.affectedHouseholds} hộ
+              </span>
+            </div>
           </div>
 
-          {/* HUD Trạng thái & La bàn (Bottom Left) */}
-          <div className="absolute bottom-3 left-3 bg-slate-900/85 text-white px-3 py-2 rounded-xl border border-white/15 text-[11px] space-y-0.5 backdrop-blur-xs">
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <Compass className="w-3.5 h-3.5" />
-              <span>Trạng thái: {scenarioId === 'NONE' ? 'Vận hành bình thường' : hydraulicModel.code}</span>
-            </div>
-            <div>
-              MBL Ea Súp: <strong>{hydraulicModel.mblEaSup}m</strong> • Ngập:{' '}
-              <strong className={hydraulicModel.totalFloodedAreaHa > 0 ? 'text-rose-300' : 'text-emerald-300'}>
-                {hydraulicModel.totalFloodedAreaHa} ha
-              </strong>{' '}
-              ({hydraulicModel.affectedHouseholds} hộ)
-            </div>
+          <div className="absolute bottom-2.5 left-3 text-[11px] text-slate-200 bg-slate-900/75 px-2.5 py-1 rounded-lg border border-slate-700/70 backdrop-blur-sm">
+            Kéo chuột trái xoay • Chuột phải dịch chuyển • Cuộn để phóng to/thu nhỏ
           </div>
         </div>
 
-        {/* Footer Điều khiển mực nước & kịch bản MIKE FLOOD trực tiếp trên 3D */}
-        <div className="p-3.5 bg-[#F4F8FD] border-t border-slate-200 space-y-2.5 text-xs">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-bold text-[#0A4393] flex items-center gap-1">
-                <Waves className="w-4 h-4" />
-                <span>
-                  Hồ Thượng: {iotData.hoThuong.elevation}m ({iotData.hoThuong.discharge} m³/s)
-                </span>
-              </span>
-              <span className="font-bold text-[#15803D] flex items-center gap-1">
-                <Flame className="w-4 h-4 text-orange-600" />
-                <span>TK-293: {iotData.tk293.temperature}°C</span>
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-600">Mốc vận hành:</span>
-              {[
-                { lvl: 216.3, label: '216.30m (45m³/s)' },
-                { lvl: 217.54, label: '217.54m (BĐ I)' },
-                { lvl: 217.85, label: '217.85m (3 cửa)' },
-                { lvl: 218.62, label: '218.62m (P=1%)' },
-              ].map((m) => (
-                <button
-                  key={m.lvl}
-                  type="button"
-                  onClick={() => updateHoThuongElevation(m.lvl)}
-                  className={`px-2 py-1 rounded-lg font-mono font-bold text-[10px] border cursor-pointer transition-all ${
-                    Math.abs(iotData.hoThuong.elevation - m.lvl) < 0.05
-                      ? 'bg-[#0A4393] text-white border-[#0A4393]'
-                      : 'bg-white text-[#0A4393] border-[#0A4393]/30 hover:bg-[#E1EFFF]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => applyMikeFloodScenario('KB2_1')}
-                className="px-2 py-1 rounded-lg font-mono font-bold text-[10px] border bg-rose-600 hover:bg-rose-700 text-white border-rose-700 cursor-pointer"
-              >
-                KB2.1 Vỡ đập
-              </button>
-            </div>
-          </div>
-
-          {/* Thanh trượt mịn để thấy nước dâng 3D mượt mà */}
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] font-bold text-slate-600 shrink-0">Kéo mực nước 3D:</span>
+        {/* Thanh điều khiển mô phỏng đồng bộ TelemetryStore */}
+        <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-[230px]">
+            <span className="text-xs text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+              <Waves className="w-4 h-4 text-cyan-400" />
+              Mực nước 3D:
+            </span>
             <input
               type="range"
-              min={214.0}
+              min={205.4}
               max={219.8}
-              step={0.05}
-              value={Math.max(214.0, iotData.hoThuong.elevation)}
+              step={0.01}
+              value={iotData.hoThuong.elevation}
               onChange={(e) => updateHoThuongElevation(parseFloat(e.target.value))}
-              className="flex-1 accent-[#0A4393] cursor-pointer"
+              className="w-full accent-cyan-400 cursor-pointer"
             />
-            <span className="font-mono font-bold text-[#0A4393] w-16 text-right">
+            <span className="text-xs font-bold text-cyan-300 w-16 text-right">
               {iotData.hoThuong.elevation.toFixed(2)}m
             </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { z: 216.3, label: '216.30m (An toàn)' },
+              { z: 217.54, label: '217.54m (BĐ I)' },
+              { z: 217.85, label: '217.85m (BĐ III)' },
+              { z: 218.62, label: '218.62m (P=1%)' },
+            ].map((m) => (
+              <button
+                key={m.z}
+                onClick={() => updateHoThuongElevation(m.z)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                  Math.abs(iotData.hoThuong.elevation - m.z) < 0.03
+                    ? 'bg-cyan-500 text-slate-950 font-bold'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+            <button
+              onClick={() => applyMikeFloodScenario('KB2_1')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                scenarioId === 'KB2_1'
+                  ? 'bg-red-600 text-white'
+                  : 'bg-red-950/70 text-red-300 border border-red-500/40 hover:bg-red-900/70'
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              KB2.1 Vỡ đập
+            </button>
           </div>
         </div>
       </div>
