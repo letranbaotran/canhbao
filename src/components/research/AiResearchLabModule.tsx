@@ -1,506 +1,463 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import React, { useMemo, useState } from 'react';
 import {
   Cpu,
   Database,
   Play,
-  BarChart2,
   FlaskConical,
-  GitCompare,
-  Sparkles,
+  Box,
+  FileText,
+  ArrowLeft,
+  Upload,
   CheckCircle2,
-  Globe2,
+  AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import {
+  DEFAULT_RESEARCH_DATASETS,
   MODEL_CATALOG,
-  RESEARCH_DATASETS,
+  parseCsvDataset,
   runRealModelTraining,
-  type DatasetId,
   type ExperimentRecord,
   type ModelAlgoId,
+  type ResearchDatasetMeta,
+  type ScalerType,
+  type SplitRatios,
   type TrainedModelResult,
 } from '@/services/researchAiEngine';
-
-type LabSubTab = 'MODELS' | 'DATASETS' | 'TRAINING' | 'COMPARISON' | 'EXPERIMENTS' | 'PRED_VS_ACTUAL';
-type LabStationId = 'CONSOLE' | 'GLOBE' | 'WILDFIRE_SIM' | 'FLOOD_SIM';
-
-const STATION_INFO: Record<LabStationId, { title: string; detail: string; target: [number, number, number]; cam: [number, number, number] }> = {
-  CONSOLE: {
-    title: 'Bàn Điều khiển AI Trung tâm',
-    detail: 'Trạm điều phối huấn luyện đa mô hình (Random Forest, XGBoost, Logistic Regression, EASUP Hybrid AI) với màn hình holographic.',
-    target: [0, 1.0, 0],
-    cam: [0, 4.6, 8.2],
-  },
-  GLOBE: {
-    title: 'Mô hình Quả Địa Cầu 3D & Vệ tinh',
-    detail: 'Đồng bộ luồng dữ liệu viễn thám NASA FIRMS VIIRS/MODIS & Sentinel-1 SAR phủ khu vực Tây Nguyên – Ea Súp.',
-    target: [0, 2.5, -3.2],
-    cam: [0, 3.8, 3.5],
-  },
-  WILDFIRE_SIM: {
-    title: 'Khu vực Mô phỏng Cháy rừng',
-    detail: 'Buồng thử nghiệm phân tích vi khí hậu TK-293, NDVI, độ ẩm đất và điểm nóng vệ tinh.',
-    target: [-4.2, 1.1, -0.5],
-    cam: [-1.5, 3.5, 4.8],
-  },
-  FLOOD_SIM: {
-    title: 'Khu vực Mô phỏng Ngập lụt',
-    detail: 'Buồng mô phỏng thủy lực MIKE FLOOD, cao trình DEM và lưu lượng xả Hồ Ea Súp Thượng.',
-    target: [4.2, 1.1, -0.5],
-    cam: [1.5, 3.5, 4.8],
-  },
-};
+import { Lab3DCommandCenter, type LabZoneId } from './lab/Lab3DCommandCenter';
+import { LabSimulationRoom3D } from './lab/LabSimulationRoom3D';
+import { LabReportExporter } from './lab/LabReportExporter';
 
 export const AiResearchLabModule: React.FC = () => {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const [subTab, setSubTab] = useState<LabSubTab>('TRAINING');
-  const [activeStation, setActiveStation] = useState<LabStationId>('CONSOLE');
+  const [activeZone, setActiveZone] = useState<LabZoneId>('LAB_3D');
 
-  // State thực nghiệm AI (KHÔNG tạo chỉ số giả trước khi huấn luyện)
-  const [selectedDataset, setSelectedDataset] = useState<DatasetId>('WILDFIRE_EASUP');
+  // Datasets (mặc định + CSV người dùng tải lên)
+  const [datasets, setDatasets] = useState<Record<string, ResearchDatasetMeta>>(DEFAULT_RESEARCH_DATASETS);
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('WILDFIRE_EASUP');
+  const activeDataset = datasets[selectedDatasetId] || datasets.WILDFIRE_EASUP;
+
+  // Tiền xử lý & Chia tập chống rò rỉ
+  const [scaler, setScaler] = useState<ScalerType>('MIN_MAX');
+  const [selectedFeatures, setSelectedFeatures] = useState<string[]>(activeDataset.features);
+  const [targetCol, setTargetCol] = useState<string>(activeDataset.targetLabel);
+  const [split, setSplit] = useState<SplitRatios>({ train: 70, val: 15, test: 15 });
+  const [csvError, setCsvError] = useState<string>('');
+
+  // Model Center & Training
   const [selectedAlgo, setSelectedAlgo] = useState<ModelAlgoId>('EASUP_HYBRID');
-  const [trainRatio, setTrainRatio] = useState<number>(0.75);
-  const [iterations, setIterations] = useState<number>(120);
+  const [maxDepth, setMaxDepth] = useState<number>(6);
+  const [nEstimators, setNEstimators] = useState<number>(60);
   const [learningRate, setLearningRate] = useState<number>(0.15);
+  const [randomState, setRandomState] = useState<number>(42);
 
+  const [isTrainingAnim, setIsTrainingAnim] = useState<boolean>(false);
+  const [trainProgress, setTrainProgress] = useState<number>(0);
   const [trainedModels, setTrainedModels] = useState<Partial<Record<ModelAlgoId, TrainedModelResult>>>({});
-  const [activeModelView, setActiveModelView] = useState<ModelAlgoId>('EASUP_HYBRID');
+  const [lastTrained, setLastTrained] = useState<TrainedModelResult | null>(null);
+
+  // Experiment Center
   const [experiments, setExperiments] = useState<ExperimentRecord[]>([]);
-  const [trainingStatus, setTrainingStatus] = useState<string>('');
+  const [expTitle, setExpTitle] = useState<string>('Đánh giá mô hình dự báo nguy cơ tại Ea Súp');
+  const [expObjective, setExpObjective] = useState<string>(
+    'Kiểm chứng độ chính xác phân loại nguy cơ thiên tai trên tập Test độc lập.'
+  );
+  const [expHypothesis, setExpHypothesis] = useState<string>(
+    'Mô hình tổ hợp EASUP Hybrid AI cân bằng tốt Precision và Recall so với mô hình tuyến tính.'
+  );
+  const [expConclusion, setExpConclusion] = useState<string>(
+    'Kết quả thực nghiệm xác nhận mô hình đạt khả năng tách lớp ổn định và giải thích được tầm quan trọng đặc trưng.'
+  );
+  const [benchmarkIds, setBenchmarkIds] = useState<string[]>([]);
 
-  const cameraFlyRef = useRef<{ active: boolean; pos: THREE.Vector3; look: THREE.Vector3 }>({
-    active: false,
-    pos: new THREE.Vector3(0, 4.6, 8.2),
-    look: new THREE.Vector3(0, 1.0, 0),
-  });
-
-  const focusLabStation = (id: LabStationId) => {
-    setActiveStation(id);
-    const info = STATION_INFO[id];
-    cameraFlyRef.current = {
-      active: true,
-      pos: new THREE.Vector3(...info.cam),
-      look: new THREE.Vector3(...info.target),
-    };
+  const handleSelectDataset = (id: string) => {
+    const ds = datasets[id];
+    if (!ds) return;
+    setSelectedDatasetId(id);
+    setSelectedFeatures(ds.features);
+    setTargetCol(ds.targetLabel);
+    setCsvError('');
   };
 
-  // Three.js 3D Futuristic AI Research Lab
-  useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x030812);
-    scene.fog = new THREE.FogExp2(0x030812, 0.045);
-
-    const w = container.clientWidth || 800;
-    const h = container.clientHeight || 350;
-    const camera = new THREE.PerspectiveCamera(48, w / h, 0.2, 80);
-    camera.position.set(0, 4.6, 8.2);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.maxPolarAngle = Math.PI * 0.47;
-    controls.minDistance = 3.5;
-    controls.maxDistance = 16;
-    controls.target.set(0, 1.0, 0);
-
-    controls.addEventListener('start', () => {
-      cameraFlyRef.current.active = false;
-    });
-
-    // Ánh sáng Neon Cyan & Electric Blue phòng Lab
-    scene.add(new THREE.AmbientLight(0x1e3a8a, 0.7));
-    const cyanLight = new THREE.PointLight(0x06b6d4, 4.5, 18);
-    cyanLight.position.set(0, 4.5, 0);
-    scene.add(cyanLight);
-    const blueLight = new THREE.PointLight(0x3b82f6, 3.5, 16);
-    blueLight.position.set(-4, 3, 2);
-    scene.add(blueLight);
-    const greenLight = new THREE.PointLight(0x10b981, 3.0, 14);
-    greenLight.position.set(4, 3, 2);
-    scene.add(greenLight);
-
-    // Sàn phòng Lab có chiều sâu & lưới ánh sáng
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, 20),
-      new THREE.MeshStandardMaterial({ color: 0x050d1c, roughness: 0.35, metalness: 0.7 })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    scene.add(floor);
-
-    const grid = new THREE.GridHelper(22, 22, 0x06b6d4, 0x0f294a);
-    grid.position.y = 0.01;
-    scene.add(grid);
-
-    // Tường cong hậu cảnh phòng Lab
-    const backWall = new THREE.Mesh(
-      new THREE.CylinderGeometry(11, 11, 6, 32, 1, true, Math.PI * 0.7, Math.PI * 0.6),
-      new THREE.MeshStandardMaterial({ color: 0x07142b, side: THREE.BackSide, roughness: 0.6 })
-    );
-    backWall.position.set(0, 3, 2);
-    scene.add(backWall);
-
-    const clickableMeshes: THREE.Object3D[] = [];
-
-    // 1. Bàn điều khiển AI trung tâm
-    const consoleBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.5, 1.8, 0.85, 8),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.25 })
-    );
-    consoleBase.position.set(0, 0.42, 0);
-    consoleBase.userData = { stationId: 'CONSOLE' };
-    scene.add(consoleBase);
-    clickableMeshes.push(consoleBase);
-
-    const holoRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.35, 0.03, 12, 48),
-      new THREE.MeshBasicMaterial({ color: 0x22d3ee })
-    );
-    holoRing.rotation.x = Math.PI / 2;
-    holoRing.position.set(0, 0.9, 0);
-    scene.add(holoRing);
-
-    // Màn hình holographic & các bảng dữ liệu nổi
-    const holoScreens: THREE.Mesh[] = [];
-    [-1.6, 0, 1.6].forEach((sx, idx) => {
-      const scr = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.25, 0.75),
-        new THREE.MeshBasicMaterial({
-          color: idx === 1 ? 0x06b6d4 : 0x3b82f6,
-          transparent: true,
-          opacity: 0.35,
-          side: THREE.DoubleSide,
-        })
-      );
-      scr.position.set(sx, 1.65, -0.9 + Math.abs(sx) * 0.25);
-      scr.rotation.y = -sx * 0.25;
-      scr.userData = { stationId: 'CONSOLE' };
-      scene.add(scr);
-      holoScreens.push(scr);
-      clickableMeshes.push(scr);
-    });
-
-    // 2. Quả địa cầu 3D (Earth Globe Hologram)
-    const globeGroup = new THREE.Group();
-    globeGroup.position.set(0, 2.65, -3.2);
-    const globeCore = new THREE.Mesh(
-      new THREE.SphereGeometry(0.95, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.5,
-        wireframe: true,
-      })
-    );
-    globeCore.userData = { stationId: 'GLOBE' };
-    globeGroup.add(globeCore);
-    clickableMeshes.push(globeCore);
-
-    const orbitRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.28, 0.02, 8, 48),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-    );
-    orbitRing.rotation.x = 1.1;
-    globeGroup.add(orbitRing);
-    scene.add(globeGroup);
-
-    // 3. Khu vực mô phỏng cháy rừng (trái)
-    const firePedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.3, 1.4, 0.6, 16),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
-    );
-    firePedestal.position.set(-4.2, 0.3, -0.5);
-    firePedestal.userData = { stationId: 'WILDFIRE_SIM' };
-    scene.add(firePedestal);
-    clickableMeshes.push(firePedestal);
-
-    const fireHolo = new THREE.Mesh(
-      new THREE.ConeGeometry(0.85, 0.75, 6),
-      new THREE.MeshBasicMaterial({ color: 0xf97316, wireframe: true })
-    );
-    fireHolo.position.set(-4.2, 1.05, -0.5);
-    fireHolo.userData = { stationId: 'WILDFIRE_SIM' };
-    scene.add(fireHolo);
-    clickableMeshes.push(fireHolo);
-
-    // 4. Khu vực mô phỏng ngập lụt (phải)
-    const floodPedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.3, 1.4, 0.6, 16),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
-    );
-    floodPedestal.position.set(4.2, 0.3, -0.5);
-    floodPedestal.userData = { stationId: 'FLOOD_SIM' };
-    scene.add(floodPedestal);
-    clickableMeshes.push(floodPedestal);
-
-    const floodHolo = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 0.45, 1.3),
-      new THREE.MeshBasicMaterial({ color: 0x06b6d4, wireframe: true })
-    );
-    floodHolo.position.set(4.2, 0.95, -0.5);
-    floodHolo.userData = { stationId: 'FLOOD_SIM' };
-    scene.add(floodHolo);
-    clickableMeshes.push(floodHolo);
-
-    // Raycaster tương tác click từng khu vực trong phòng Lab
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    const onPointerDown = (ev: PointerEvent) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(clickableMeshes);
-      if (hits.length > 0 && hits[0].object.userData?.stationId) {
-        focusLabStation(hits[0].object.userData.stationId as LabStationId);
+  const handleUploadCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const parsed = parseCsvDataset(file.name, text);
+        setDatasets((prev) => ({ ...prev, [parsed.id]: parsed }));
+        setSelectedDatasetId(parsed.id);
+        setSelectedFeatures(parsed.features);
+        setTargetCol(parsed.targetLabel);
+        setCsvError('');
+      } catch (err) {
+        setCsvError(err instanceof Error ? err.message : 'Không đọc được file CSV.');
       }
     };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    reader.readAsText(file);
+  };
 
-    const handleResize = () => {
-      if (!container) return;
-      const nw = container.clientWidth || 800;
-      const nh = container.clientHeight || 350;
-      camera.aspect = nw / nh;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nw, nh);
-    };
-    window.addEventListener('resize', handleResize);
+  const handleRunTraining = () => {
+    if (isTrainingAnim) return;
+    setIsTrainingAnim(true);
+    setTrainProgress(10);
 
-    let raf = 0;
-    const clock = new THREE.Clock();
-    const animate = () => {
-      raf = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-
-      globeCore.rotation.y = t * 0.35;
-      orbitRing.rotation.z = t * 0.5;
-      fireHolo.rotation.y = t * 0.45;
-      floodHolo.rotation.y = -t * 0.4;
-      holoScreens.forEach((s, i) => {
-        s.position.y = 1.65 + Math.sin(t * 1.8 + i) * 0.05;
-      });
-
-      if (cameraFlyRef.current.active) {
-        camera.position.lerp(cameraFlyRef.current.pos, 0.08);
-        controls.target.lerp(cameraFlyRef.current.look, 0.08);
-        if (camera.position.distanceTo(cameraFlyRef.current.pos) < 0.08) {
-          cameraFlyRef.current.active = false;
+    const steps = [35, 65, 88, 100];
+    steps.forEach((pct, idx) => {
+      setTimeout(() => {
+        setTrainProgress(pct);
+        if (pct === 100) {
+          const result = runRealModelTraining(activeDataset, {
+            datasetId: activeDataset.id,
+            algoId: selectedAlgo,
+            selectedFeatures,
+            targetCol,
+            scaler,
+            split,
+            maxDepth,
+            nEstimators,
+            learningRate,
+            randomState,
+          });
+          setTrainedModels((prev) => ({ ...prev, [selectedAlgo]: result }));
+          setLastTrained(result);
+          setIsTrainingAnim(false);
         }
-      }
-
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', handleResize);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      controls.dispose();
-      renderer.dispose();
-    };
-  }, []);
-
-  const handleTrainModel = () => {
-    const res = runRealModelTraining({
-      datasetId: selectedDataset,
-      algoId: selectedAlgo,
-      trainRatio,
-      iterations,
-      learningRate,
+      }, (idx + 1) * 140);
     });
-    setTrainedModels((prev) => ({ ...prev, [selectedAlgo]: res }));
-    setActiveModelView(selectedAlgo);
-    setTrainingStatus(
-      `Đã huấn luyện ${res.algoName} trên ${res.datasetName} (${res.trainingTimeMs}ms) — F1=${res.f1Score}`
-    );
-    setExperiments((prev) => [
-      {
-        id: `EXP-${String(prev.length + 1).padStart(3, '0')}`,
-        date: new Date().toLocaleString('vi-VN'),
-        algoName: res.algoName,
-        datasetName: selectedDataset === 'WILDFIRE_EASUP' ? 'Wildfire Ea Súp' : 'Flood Ea Súp',
-        paramsSummary: `split=${Math.round(trainRatio * 100)}%, iter=${iterations}, lr=${learningRate}`,
-        f1Score: res.f1Score,
-        accuracy: res.accuracy,
-        prAuc: res.prAuc,
-      },
-      ...prev,
-    ]);
   };
 
-  const activeTrainedResult = trainedModels[activeModelView];
-  const trainedList = Object.values(trainedModels).filter(Boolean) as TrainedModelResult[];
-  const ds = RESEARCH_DATASETS[selectedDataset];
+  const handleSaveExperiment = () => {
+    const targetResult = lastTrained || trainedModels[selectedAlgo];
+    if (!targetResult) return;
+    const newExp: ExperimentRecord = {
+      id: `EXP-${String(experiments.length + 1).padStart(3, '0')}`,
+      title: expTitle.trim() || `Thí nghiệm ${targetResult.algoName}`,
+      objective: expObjective.trim(),
+      hypothesis: expHypothesis.trim(),
+      conclusion: expConclusion.trim(),
+      date: new Date().toLocaleString('vi-VN'),
+      algoId: targetResult.algoId,
+      algoName: targetResult.algoName,
+      datasetName: targetResult.datasetName,
+      surveyedFeatures: targetResult.params.selectedFeatures,
+      paramsSummary: `depth=${targetResult.params.maxDepth}, trees=${targetResult.params.nEstimators}, lr=${targetResult.params.learningRate}, scaler=${targetResult.params.scaler}`,
+      result: targetResult,
+    };
+    setExperiments((prev) => [newExp, ...prev]);
+    setBenchmarkIds((prev) => [...prev, newExp.id]);
+  };
+
+  const trainedCount = Object.values(trainedModels).filter(Boolean).length;
+  const activeModelInfo = MODEL_CATALOG[selectedAlgo];
+  const activeModelTrained = trainedModels[selectedAlgo];
+
+  const benchmarkExps = useMemo(
+    () => experiments.filter((e) => benchmarkIds.includes(e.id)),
+    [experiments, benchmarkIds]
+  );
 
   return (
-    <div className="space-y-4 text-slate-200">
-      {/* 1. Mô hình Phòng Lab 3D */}
-      <div className="bg-[#081326] border border-cyan-500/30 rounded-xl overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-[#040B16] border-b border-cyan-500/20 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-cyan-400" />
-            <span className="text-xs font-bold text-cyan-300 uppercase tracking-wider">
-              Phòng Thí Nghiệm AI 3D Tương Tác (EASUP AI Research Lab)
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5 text-[10px]">
-            {(
-              [
-                { id: 'CONSOLE', label: 'Bàn AI Trung tâm' },
-                { id: 'GLOBE', label: 'Quả địa cầu 3D' },
-                { id: 'WILDFIRE_SIM', label: 'Khu Cháy rừng' },
-                { id: 'FLOOD_SIM', label: 'Khu Ngập lụt' },
-              ] as const
-            ).map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => focusLabStation(st.id)}
-                className={`px-2 py-0.5 rounded font-semibold border cursor-pointer transition ${
-                  activeStation === st.id
-                    ? 'bg-cyan-500 text-slate-950 border-cyan-300'
-                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-cyan-500/50'
-                }`}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="relative h-[300px] sm:h-[340px] w-full">
-          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto sm:max-w-md bg-slate-950/88 border border-cyan-500/35 rounded-lg px-3 py-2 backdrop-blur-md">
-            <div className="text-xs font-bold text-cyan-300">{STATION_INFO[activeStation].title}</div>
-            <div className="text-[11px] text-slate-300 mt-0.5">{STATION_INFO[activeStation].detail}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Thanh điều hướng 6 khu vực nghiên cứu trong Lab */}
-      <div className="flex flex-wrap gap-1.5 text-xs">
-        {(
-          [
-            { id: 'TRAINING', label: 'Huấn luyện Mô hình', icon: Play },
-            { id: 'MODELS', label: 'AI Model Center', icon: Cpu },
-            { id: 'DATASETS', label: 'Dataset Center', icon: Database },
-            { id: 'COMPARISON', label: `So sánh & Confusion Matrix (${trainedList.length})`, icon: BarChart2 },
-            { id: 'EXPERIMENTS', label: `Experiment Center (${experiments.length})`, icon: FlaskConical },
-            { id: 'PRED_VS_ACTUAL', label: 'Prediction vs Actual', icon: GitCompare },
-          ] as const
-        ).map((t) => {
-          const Icon = t.icon;
-          return (
+    <div className="space-y-4 text-[#E2E8F0]">
+      {/* Header điều hướng 7 Khu vực + Nút Quay về Phòng Lab 3D cố định */}
+      <div className="rounded-xl border border-[#00F5D4]/30 bg-[#0B162C]/90 backdrop-blur-md p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-2.5 py-1 rounded-lg bg-[#9B5DE5]/20 border border-[#9B5DE5]/50 text-[10px] font-bold text-purple-200">
+            [CHẾ ĐỘ GIAO DIỆN / CHƯA KẾT NỐI API] — JS ML Thực tế
+          </span>
+          {activeZone !== 'LAB_3D' && (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 border cursor-pointer transition ${
-                subTab === t.id
-                  ? 'bg-cyan-500 text-slate-950 border-cyan-300'
-                  : 'bg-[#081326] text-slate-300 border-slate-700 hover:border-cyan-500/50'
-              }`}
+              onClick={() => setActiveZone('LAB_3D')}
+              className="px-3 py-1.5 rounded-lg bg-[#00F5D4] hover:brightness-110 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-[#00F5D4]/20 cursor-pointer"
             >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{t.label}</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Quay về Phòng Lab 3D
             </button>
-          );
-        })}
-      </div>
+          )}
+        </div>
 
-      {/* 2. AI MODEL CENTER */}
-      {subTab === 'MODELS' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {(Object.keys(MODEL_CATALOG) as ModelAlgoId[]).map((id) => {
-            const m = MODEL_CATALOG[id];
-            const res = trainedModels[id];
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          {(
+            [
+              { id: 'LAB_3D', label: '01 · Phòng Lab 3D', icon: Sparkles },
+              { id: 'MODELS', label: '02 · Model Center', icon: Cpu },
+              { id: 'DATASETS', label: '03 · Dataset CSV', icon: Database },
+              { id: 'TRAINING', label: '04 · Training', icon: Play },
+              { id: 'EXPERIMENTS', label: `05 · Experiments (${experiments.length})`, icon: FlaskConical },
+              { id: 'SIMULATION', label: '06 · Simulation 3D', icon: Box },
+              { id: 'REPORT', label: '07 · Report PDF/CSV', icon: FileText },
+            ] as const
+          ).map((z) => {
+            const Icon = z.icon;
+            const active = activeZone === z.id;
             return (
-              <div
-                key={id}
-                onClick={() => setActiveModelView(id)}
-                className={`p-3.5 rounded-xl border cursor-pointer transition ${
-                  activeModelView === id
-                    ? 'bg-cyan-950/40 border-cyan-400'
-                    : 'bg-[#081326] border-slate-800 hover:border-cyan-500/40'
+              <button
+                key={z.id}
+                type="button"
+                onClick={() => setActiveZone(z.id)}
+                className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1 border transition cursor-pointer ${
+                  active
+                    ? 'bg-[#00BBF9] text-slate-950 border-cyan-200'
+                    : 'bg-[#060B19] text-slate-300 border-slate-700 hover:border-[#00F5D4]/50'
                 }`}
               >
-                <div className="font-bold text-white text-sm">{m.name}</div>
-                <div className="text-[10px] text-cyan-300 font-mono mb-1.5">{m.family}</div>
-                <p className="text-[11px] text-slate-400 mb-3">{m.description}</p>
-                {res ? (
-                  <div className="bg-[#040B16] rounded p-2 text-[11px] space-y-0.5 border border-emerald-500/30">
-                    <div className="text-emerald-400 font-bold">● Đã huấn luyện ({res.trainingTimeMs}ms)</div>
-                    <div>Accuracy: <strong>{res.accuracy}</strong> • F1: <strong>{res.f1Score}</strong></div>
-                    <div>PR-AUC: <strong>{res.prAuc}</strong></div>
-                  </div>
-                ) : (
-                  <div className="bg-[#040B16] rounded p-2 text-[11px] text-slate-500 border border-slate-800">
-                    Chưa huấn luyện — vào mục Huấn luyện để chạy thực nghiệm.
-                  </div>
-                )}
-              </div>
+                <Icon className="w-3.5 h-3.5" />
+                <span>{z.label}</span>
+              </button>
             );
           })}
         </div>
+      </div>
+
+      {/* KHU VỰC 01: PHÒNG LAB 3D COMMAND CENTER */}
+      {activeZone === 'LAB_3D' && (
+        <Lab3DCommandCenter
+          onNavigateZone={(z) => setActiveZone(z)}
+          trainedCount={trainedCount}
+          experimentCount={experiments.length}
+        />
       )}
 
-      {/* 3. DATASET CENTER */}
-      {subTab === 'DATASETS' && (
-        <div className="bg-[#081326] border border-cyan-500/25 rounded-xl p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-2">
-              {(Object.keys(RESEARCH_DATASETS) as DatasetId[]).map((id) => (
-                <button
+      {/* KHU VỰC 02: AI MODEL CENTER (5 THẺ HOLOGRAM + FEATURE IMPORTANCE) */}
+      {activeZone === 'MODELS' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {(Object.keys(MODEL_CATALOG) as ModelAlgoId[]).map((id) => {
+              const m = MODEL_CATALOG[id];
+              const res = trainedModels[id];
+              const active = selectedAlgo === id;
+              return (
+                <div
                   key={id}
-                  type="button"
-                  onClick={() => setSelectedDataset(id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                    selectedDataset === id
-                      ? 'bg-cyan-500 text-slate-950 border-cyan-300'
-                      : 'bg-[#040B16] text-slate-300 border-slate-700'
+                  onClick={() => setSelectedAlgo(id)}
+                  className={`p-3 rounded-xl border cursor-pointer transition backdrop-blur-md ${
+                    active
+                      ? 'bg-[#0B162C] border-[#00F5D4] shadow-lg shadow-[#00F5D4]/15'
+                      : 'bg-[#060B19] border-slate-800 hover:border-[#00BBF9]/50'
                   }`}
                 >
-                  {id === 'WILDFIRE_EASUP' ? 'Dataset Cháy rừng' : 'Dataset Ngập lụt'}
+                  <div className="font-bold text-white text-xs">{m.name}</div>
+                  <div className="text-[10px] text-[#00F5D4] font-mono mb-2">{m.family}</div>
+                  {res ? (
+                    <div className="text-[10px] text-emerald-300 font-mono bg-emerald-950/40 border border-emerald-500/30 rounded p-1.5">
+                      ● Đã huấn luyện · F1={res.f1Score}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-400 bg-slate-900/70 border border-slate-800 rounded p-1.5">
+                      Chưa huấn luyện
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 rounded-xl border border-[#00BBF9]/30 bg-[#0B162C] p-4 space-y-2.5 text-xs">
+              <div className="font-bold text-[#00F5D4] text-sm">{activeModelInfo.name}</div>
+              <div><strong className="text-slate-300">Nguyên lý hoạt động:</strong> {activeModelInfo.principle}</div>
+              <div><strong className="text-slate-300">Cấu trúc Input / Output:</strong> {activeModelInfo.ioSpec}</div>
+              <div><strong className="text-slate-300">Ứng dụng tại Ea Súp:</strong> {activeModelInfo.applicability}</div>
+              {!activeModelTrained ? (
+                <div className="p-2.5 rounded-lg bg-[#060B19] border border-amber-500/40 text-amber-200 text-[11px]">
+                  Trạng thái mặc định: <strong>Chưa huấn luyện</strong>. Vui lòng chuyển sang Khu vực 04 (Training) để chạy thực nghiệm trước khi xem chỉ số đánh giá.
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-lg bg-emerald-950/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-mono">
+                  Đã huấn luyện lúc {activeModelTrained.trainedAt} • Acc={activeModelTrained.accuracy} · Prec={activeModelTrained.precision} · Rec={activeModelTrained.recall} · F1={activeModelTrained.f1Score} · PR-AUC={activeModelTrained.prAuc}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 rounded-xl border border-[#9B5DE5]/35 bg-[#0B162C] p-4 space-y-2">
+              <div className="font-bold text-[#9B5DE5] text-xs uppercase">Feature Importance (Từ trọng số đã huấn luyện)</div>
+              {!activeModelTrained ? (
+                <div className="text-[11px] text-slate-400 py-6 text-center">
+                  Chưa có dữ liệu Feature Importance — hãy huấn luyện mô hình này ở Khu vực 04.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {activeModelTrained.featureImportance.map((fi) => (
+                    <div key={fi.feature} className="flex items-center gap-2 text-[11px]">
+                      <span className="w-28 font-mono text-slate-300 truncate">{fi.feature}</span>
+                      <div className="flex-1 h-2 bg-[#060B19] rounded-full overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-[#00F5D4] to-[#9B5DE5]" style={{ width: `${fi.importance}%` }} />
+                      </div>
+                      <span className="w-10 text-right font-mono text-[#00F5D4]">{fi.importance}%</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* KHU VỰC 03: DATASET CENTER (ĐỌC CSV THẬT, CHẨN ĐOÁN MISSING/OUTLIERS, CHIA TẬP CHỐNG RÒ RỈ) */}
+      {activeZone === 'DATASETS' && (
+        <div className="rounded-xl border border-[#00BBF9]/30 bg-[#0B162C] p-4 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {Object.values(datasets).map((ds) => (
+                <button
+                  key={ds.id}
+                  type="button"
+                  onClick={() => handleSelectDataset(ds.id)}
+                  className={`px-3 py-1.5 rounded-lg font-bold border cursor-pointer ${
+                    selectedDatasetId === ds.id
+                      ? 'bg-[#00F5D4] text-slate-950 border-cyan-200'
+                      : 'bg-[#060B19] text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {ds.name}
                 </button>
               ))}
             </div>
-            <div className="text-[11px] text-slate-400">
-              Cập nhật: <strong className="text-cyan-300">{ds.updatedAt}</strong> • Dòng thiếu:{' '}
-              <strong className="text-emerald-400">{ds.missingCount}</strong> / {ds.totalRows} mẫu
+
+            <label className="px-3 py-1.5 rounded-lg bg-[#9B5DE5] hover:brightness-110 text-white font-bold flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              <span>Tải file .CSV thực tế</span>
+              <input type="file" accept=".csv" onChange={handleUploadCsv} className="hidden" />
+            </label>
+          </div>
+
+          {csvError && (
+            <div className="p-2 rounded bg-rose-950/60 border border-rose-500 text-rose-200 text-[11px]">{csvError}</div>
+          )}
+
+          {/* Chẩn đoán chất lượng dữ liệu */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+            <div className="p-2.5 rounded-lg bg-[#060B19] border border-slate-800">
+              <div className="text-slate-400">Tổng số mẫu</div>
+              <div className="text-lg font-black text-white">{activeDataset.totalRows}</div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#060B19] border border-slate-800">
+              <div className="text-slate-400">Dữ liệu thiếu (Missing)</div>
+              <div className={`text-lg font-black ${activeDataset.missingCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                {activeDataset.missingCount} ô
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#060B19] border border-slate-800">
+              <div className="text-slate-400">Giá trị ngoại lai (Outliers)</div>
+              <div className={`text-lg font-black ${activeDataset.outlierCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                {activeDataset.outlierCount} ô
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#060B19] border border-slate-800">
+              <div className="text-slate-400">Nguồn &amp; Cập nhật</div>
+              <div className="font-bold text-[#00F5D4] truncate">{activeDataset.updatedAt}</div>
             </div>
           </div>
-          <div className="text-[11px] text-slate-300">
-            Nguồn: <strong className="text-white">{ds.source}</strong> — {ds.note}
+
+          {/* Tiền xử lý & Chia tập Train/Val/Test chống rò rỉ */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#060B19] border border-slate-800 rounded-xl p-3">
+            <div className="space-y-2">
+              <div className="font-bold text-[#00BBF9]">Chọn biến đầu vào (Features X) &amp; Target Y</div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeDataset.features.map((f) => {
+                  const checked = selectedFeatures.includes(f);
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() =>
+                        setSelectedFeatures((prev) =>
+                          prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono border cursor-pointer ${
+                        checked
+                          ? 'bg-[#00F5D4]/20 border-[#00F5D4] text-[#00F5D4]'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {checked ? '✓ ' : ''}{f}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] pt-1">
+                <span className="text-slate-400">Chuẩn hóa:</span>
+                <button
+                  type="button"
+                  onClick={() => setScaler('MIN_MAX')}
+                  className={`px-2 py-0.5 rounded font-bold cursor-pointer ${scaler === 'MIN_MAX' ? 'bg-[#00BBF9] text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  Min-Max [0..1]
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScaler('STANDARD')}
+                  className={`px-2 py-0.5 rounded font-bold cursor-pointer ${scaler === 'STANDARD' ? 'bg-[#00BBF9] text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  Standard Scaler (Z-score)
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="font-bold text-[#00BBF9]">
+                Chia tập chống rò rỉ (No Data Leakage): Train {split.train}% / Val {split.val}% / Test {split.test}%
+              </div>
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="text-slate-400">Tỉ lệ Train:</span>
+                <input
+                  type="range"
+                  min={60}
+                  max={80}
+                  step={5}
+                  value={split.train}
+                  onChange={(e) => {
+                    const tr = Number(e.target.value);
+                    const rem = 100 - tr;
+                    setSplit({ train: tr, val: Math.floor(rem / 2), test: Math.ceil(rem / 2) });
+                  }}
+                  className="flex-1 accent-[#00F5D4]"
+                />
+                <span className="font-mono text-[#00F5D4]">Test khóa: {split.test}%</span>
+              </div>
+              <div className="text-[10px] text-emerald-300">
+                ✓ Thống kê Scaler chỉ tính trên tập Train; tập Test bị khóa hoàn toàn trong quá trình huấn luyện.
+              </div>
+            </div>
           </div>
-          <div className="overflow-x-auto max-h-60 border border-slate-800 rounded-lg">
+
+          {/* Data Preview tô màu Missing & Outliers */}
+          <div className="overflow-x-auto max-h-56 border border-slate-800 rounded-lg">
             <table className="w-full text-[11px] text-left">
-              <thead className="bg-[#040B16] text-cyan-300 sticky top-0">
+              <thead className="bg-[#060B19] text-[#00F5D4] sticky top-0">
                 <tr>
-                  {Object.keys(ds.rows[0]).map((col) => (
+                  {Object.keys(activeDataset.rows[0] || {}).map((col) => (
                     <th key={col} className="px-2.5 py-1.5 font-mono">{col}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {ds.rows.slice(0, 10).map((row, i) => (
-                  <tr key={i} className="text-slate-300">
-                    {Object.values(row).map((val, j) => (
-                      <td key={j} className="px-2.5 py-1 font-mono">{String(val)}</td>
-                    ))}
+                {activeDataset.rows.slice(0, 12).map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {Object.entries(row).map(([col, val]) => {
+                      const isMiss = activeDataset.missingCells[`${rIdx}-${col}`];
+                      const isOut = activeDataset.outlierCells[`${rIdx}-${col}`];
+                      return (
+                        <td
+                          key={col}
+                          className={`px-2.5 py-1 font-mono ${
+                            isMiss
+                              ? 'bg-rose-500/30 text-rose-200 font-bold'
+                              : isOut
+                              ? 'bg-amber-500/25 text-amber-200 font-bold'
+                              : 'text-slate-300'
+                          }`}
+                          title={isMiss ? 'Missing Value' : isOut ? 'Outlier' : undefined}
+                        >
+                          {isMiss ? 'MISSING' : String(val)}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
@@ -509,228 +466,226 @@ export const AiResearchLabModule: React.FC = () => {
         </div>
       )}
 
-      {/* 4. MODEL TRAINING */}
-      {subTab === 'TRAINING' && (
-        <div className="bg-[#081326] border border-cyan-500/25 rounded-xl p-4 space-y-3">
-          <div className="text-xs font-bold text-cyan-300 uppercase">
-            Huấn luyện Mô hình AI Thực nghiệm (Client-side ML Training)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Bộ dữ liệu</label>
+      {/* KHU VỰC 04: MODEL TRAINING CENTER */}
+      {activeZone === 'TRAINING' && (
+        <div className="rounded-xl border border-[#00F5D4]/30 bg-[#0B162C] p-4 space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+            <div className="lg:col-span-2">
+              <label className="block text-[10px] text-slate-400 mb-1">1. Chọn Dataset</label>
               <select
-                value={selectedDataset}
-                onChange={(e) => setSelectedDataset(e.target.value as DatasetId)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#040B16] border border-slate-700 text-white"
+                value={selectedDatasetId}
+                onChange={(e) => handleSelectDataset(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#060B19] border border-slate-700 text-white"
               >
-                <option value="WILDFIRE_EASUP">Wildfire Ea Súp (36 mẫu)</option>
-                <option value="FLOOD_EASUP">Flood Ea Súp (36 mẫu)</option>
+                {Object.values(datasets).map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Thuật toán</label>
+              <label className="block text-[10px] text-slate-400 mb-1">2. Chọn Thuật toán</label>
               <select
                 value={selectedAlgo}
                 onChange={(e) => setSelectedAlgo(e.target.value as ModelAlgoId)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#040B16] border border-slate-700 text-white"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#060B19] border border-slate-700 text-white"
               >
-                <option value="EASUP_HYBRID">EASUP Hybrid AI</option>
-                <option value="XGBOOST">XGBoost</option>
-                <option value="RANDOM_FOREST">Random Forest</option>
-                <option value="LOGISTIC_REGRESSION">Logistic Regression</option>
+                {(Object.keys(MODEL_CATALOG) as ModelAlgoId[]).map((id) => (
+                  <option key={id} value={id}>{MODEL_CATALOG[id].name}</option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Tỉ lệ Train ({Math.round(trainRatio * 100)}%)</label>
-              <input
-                type="range"
-                min={0.6}
-                max={0.85}
-                step={0.05}
-                value={trainRatio}
-                onChange={(e) => setTrainRatio(Number(e.target.value))}
-                className="w-full accent-cyan-400 mt-1.5"
-              />
+              <label className="block text-[10px] text-slate-400 mb-1">Max Depth: {maxDepth}</label>
+              <input type="range" min={2} max={12} value={maxDepth} onChange={(e) => setMaxDepth(Number(e.target.value))} className="w-full accent-[#00F5D4] mt-1.5" />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Số vòng / Cây ({iterations})</label>
-              <input
-                type="range"
-                min={40}
-                max={240}
-                step={20}
-                value={iterations}
-                onChange={(e) => setIterations(Number(e.target.value))}
-                className="w-full accent-cyan-400 mt-1.5"
-              />
+              <label className="block text-[10px] text-slate-400 mb-1">N_Estimators: {nEstimators}</label>
+              <input type="range" min={10} max={150} step={10} value={nEstimators} onChange={(e) => setNEstimators(Number(e.target.value))} className="w-full accent-[#00BBF9] mt-1.5" />
             </div>
             <div className="flex items-end">
               <button
                 type="button"
-                onClick={handleTrainModel}
-                className="w-full py-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:brightness-110 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={handleRunTraining}
+                disabled={isTrainingAnim}
+                className="w-full py-2 rounded-lg bg-gradient-to-r from-[#00F5D4] to-[#00BBF9] text-slate-950 font-black flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
-                Huấn luyện AI
+                {isTrainingAnim ? 'Đang chạy...' : 'Huấn luyện AI'}
               </button>
             </div>
           </div>
 
-          {trainingStatus && (
-            <div className="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{trainingStatus}</span>
+          <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+            <span>Learning Rate: <strong>{learningRate}</strong></span>
+            <input type="range" min={0.05} max={0.5} step={0.05} value={learningRate} onChange={(e) => setLearningRate(Number(e.target.value))} className="w-32 accent-[#9B5DE5]" />
+            <span>Random State: <strong>{randomState}</strong></span>
+            <input type="number" value={randomState} onChange={(e) => setRandomState(Number(e.target.value) || 42)} className="w-16 px-2 py-0.5 rounded bg-[#060B19] border border-slate-700 font-mono" />
+          </div>
+
+          {(isTrainingAnim || trainProgress > 0) && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[10px] font-mono text-[#00F5D4]">
+                <span>{isTrainingAnim ? 'Luồng dữ liệu đang truyền vào Lõi AI...' : 'Hoàn tất huấn luyện & đánh giá trên tập Test!'}</span>
+                <span>{trainProgress}%</span>
+              </div>
+              <div className="w-full h-2 bg-[#060B19] rounded-full overflow-hidden border border-slate-800">
+                <div className="h-full bg-gradient-to-r from-[#00F5D4] via-[#00BBF9] to-[#9B5DE5] transition-all duration-150" style={{ width: `${trainProgress}%` }} />
+              </div>
             </div>
           )}
-        </div>
-      )}
 
-      {/* 5. MODEL COMPARISON & CONFUSION MATRIX */}
-      {subTab === 'COMPARISON' && (
-        <div className="bg-[#081326] border border-cyan-500/25 rounded-xl p-4 space-y-4">
-          {trainedList.length === 0 ? (
-            <div className="text-center py-6 text-slate-400 text-xs">
-              Chưa có mô hình nào được huấn luyện trong phiên này. Hãy vào tab <strong>Huấn luyện Mô hình</strong> để chạy thực nghiệm trước khi so sánh (không hiển thị chỉ số giả).
-            </div>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-cyan-300">
-                      <th className="py-1.5">Mô hình</th>
-                      <th className="py-1.5">Accuracy</th>
-                      <th className="py-1.5">Precision</th>
-                      <th className="py-1.5">Recall</th>
-                      <th className="py-1.5">F1-score</th>
-                      <th className="py-1.5">PR-AUC</th>
-                      <th className="py-1.5">Thời gian</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {trainedList.map((m) => (
-                      <tr key={m.algoId} className="text-slate-200">
-                        <td className="py-1.5 font-bold text-white">{m.algoName}</td>
-                        <td className="py-1.5 font-mono">{m.accuracy}</td>
-                        <td className="py-1.5 font-mono">{m.precision}</td>
-                        <td className="py-1.5 font-mono">{m.recall}</td>
-                        <td className="py-1.5 font-mono text-emerald-400 font-bold">{m.f1Score}</td>
-                        <td className="py-1.5 font-mono text-cyan-300">{m.prAuc}</td>
-                        <td className="py-1.5 font-mono">{m.trainingTimeMs} ms</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {lastTrained && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
+              <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                {[
+                  { label: 'Accuracy', val: lastTrained.accuracy },
+                  { label: 'Precision', val: lastTrained.precision },
+                  { label: 'Recall', val: lastTrained.recall },
+                  { label: 'F1-Score', val: lastTrained.f1Score },
+                  { label: 'PR-AUC', val: lastTrained.prAuc },
+                  { label: 'ROC-AUC', val: lastTrained.rocAuc },
+                  { label: 'MAE / RMSE', val: `${lastTrained.mae} / ${lastTrained.rmse}` },
+                  { label: 'Thời gian', val: `${lastTrained.trainingTimeSec}s` },
+                ].map((m) => (
+                  <div key={m.label} className="p-2.5 rounded-lg bg-[#060B19] border border-slate-800">
+                    <div className="text-slate-400">{m.label}</div>
+                    <div className="text-base font-black text-[#00F5D4] font-mono">{m.val}</div>
+                  </div>
+                ))}
               </div>
 
-              {activeTrainedResult && (
-                <div className="bg-[#040B16] border border-slate-800 rounded-lg p-3 max-w-sm">
-                  <div className="text-xs font-bold text-cyan-300 mb-2">
-                    Confusion Matrix — {activeTrainedResult.algoName}
+              <div className="lg:col-span-5 p-3 rounded-xl bg-[#060B19] border border-slate-800">
+                <div className="text-[11px] font-bold text-[#00BBF9] mb-2">
+                  Confusion Matrix — {lastTrained.algoName}
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-center font-mono">
+                  <div className="p-2 rounded bg-emerald-950/60 border border-emerald-500/40">
+                    <div className="text-[10px] text-emerald-300">TP</div>
+                    <div className="text-base font-black">{lastTrained.confusionMatrix.tp}</div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-center text-xs font-mono">
-                    <div className="p-2 rounded bg-emerald-950/60 border border-emerald-500/40">
-                      <div className="text-[10px] text-emerald-300">TP (Đúng Có)</div>
-                      <div className="text-lg font-black text-white">{activeTrainedResult.confusionMatrix.tp}</div>
-                    </div>
-                    <div className="p-2 rounded bg-amber-950/60 border border-amber-500/40">
-                      <div className="text-[10px] text-amber-300">FP (Báo nhầm)</div>
-                      <div className="text-lg font-black text-white">{activeTrainedResult.confusionMatrix.fp}</div>
-                    </div>
-                    <div className="p-2 rounded bg-rose-950/60 border border-rose-500/40">
-                      <div className="text-[10px] text-rose-300">FN (Bỏ sót)</div>
-                      <div className="text-lg font-black text-white">{activeTrainedResult.confusionMatrix.fn}</div>
-                    </div>
-                    <div className="p-2 rounded bg-blue-950/60 border border-blue-500/40">
-                      <div className="text-[10px] text-blue-300">TN (Đúng Không)</div>
-                      <div className="text-lg font-black text-white">{activeTrainedResult.confusionMatrix.tn}</div>
-                    </div>
+                  <div className="p-2 rounded bg-amber-950/60 border border-amber-500/40">
+                    <div className="text-[10px] text-amber-300">FP</div>
+                    <div className="text-base font-black">{lastTrained.confusionMatrix.fp}</div>
+                  </div>
+                  <div className="p-2 rounded bg-rose-950/60 border border-rose-500/40">
+                    <div className="text-[10px] text-rose-300">FN</div>
+                    <div className="text-base font-black">{lastTrained.confusionMatrix.fn}</div>
+                  </div>
+                  <div className="p-2 rounded bg-blue-950/60 border border-blue-500/40">
+                    <div className="text-[10px] text-blue-300">TN</div>
+                    <div className="text-base font-black">{lastTrained.confusionMatrix.tn}</div>
                   </div>
                 </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* 6. EXPERIMENT CENTER */}
-      {subTab === 'EXPERIMENTS' && (
-        <div className="bg-[#081326] border border-cyan-500/25 rounded-xl p-4">
-          {experiments.length === 0 ? (
-            <div className="text-center py-6 text-slate-400 text-xs">
-              Chưa có thí nghiệm nào được lưu. Mỗi lần nhấn <strong>Huấn luyện AI</strong>, hệ thống sẽ tự động lưu nhật ký thí nghiệm tại đây.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[11px] text-left">
-                <thead>
-                  <tr className="border-b border-slate-800 text-cyan-300">
-                    <th className="py-1.5">Mã</th>
-                    <th className="py-1.5">Mô hình</th>
-                    <th className="py-1.5">Dataset</th>
-                    <th className="py-1.5">Tham số</th>
-                    <th className="py-1.5">Kết quả</th>
-                    <th className="py-1.5">Ngày thực hiện</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800">
-                  {experiments.map((ex) => (
-                    <tr key={ex.id} className="text-slate-300">
-                      <td className="py-1.5 font-mono text-cyan-300">{ex.id}</td>
-                      <td className="py-1.5 font-bold text-white">{ex.algoName}</td>
-                      <td className="py-1.5">{ex.datasetName}</td>
-                      <td className="py-1.5 font-mono">{ex.paramsSummary}</td>
-                      <td className="py-1.5 font-mono text-emerald-400">Acc={ex.accuracy} · F1={ex.f1Score}</td>
-                      <td className="py-1.5 font-mono">{ex.date}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 7. PREDICTION VS ACTUAL */}
-      {subTab === 'PRED_VS_ACTUAL' && (
-        <div className="bg-[#081326] border border-cyan-500/25 rounded-xl p-4">
-          {!activeTrainedResult ? (
-            <div className="text-center py-6 text-slate-400 text-xs">
-              Chưa có dữ liệu đối chiếu. Hãy huấn luyện mô hình trước để xem sai số dự báo vs thực tế trên tập kiểm tra.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="text-xs font-bold text-cyan-300">
-                Đối chiếu Dự báo vs Quan sát Thực tế — {activeTrainedResult.algoName} ({activeTrainedResult.predictions.length} mẫu Test)
               </div>
-              <div className="overflow-x-auto max-h-60">
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* KHU VỰC 05: EXPERIMENT CENTER & BENCHMARKING */}
+      {activeZone === 'EXPERIMENTS' && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border border-[#9B5DE5]/35 bg-[#0B162C] p-4 space-y-3">
+            <div className="font-bold text-[#00F5D4] uppercase">Tạo &amp; Lưu Hồ sơ Thí nghiệm Khoa học</div>
+            {!lastTrained ? (
+              <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4" />
+                Hãy chạy huấn luyện ở Khu vực 04 trước để có kết quả thực nghiệm lưu vào hồ sơ.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                <input value={expTitle} onChange={(e) => setExpTitle(e.target.value)} placeholder="Tên thí nghiệm" className="px-2.5 py-1.5 rounded bg-[#060B19] border border-slate-700 text-white" />
+                <input value={expObjective} onChange={(e) => setExpObjective(e.target.value)} placeholder="Mục tiêu nghiên cứu" className="px-2.5 py-1.5 rounded bg-[#060B19] border border-slate-700 text-white" />
+                <input value={expHypothesis} onChange={(e) => setExpHypothesis(e.target.value)} placeholder="Giả thuyết khoa học" className="px-2.5 py-1.5 rounded bg-[#060B19] border border-slate-700 text-white" />
+                <div className="flex gap-2">
+                  <input value={expConclusion} onChange={(e) => setExpConclusion(e.target.value)} placeholder="Nhận xét / Kết luận" className="flex-1 px-2.5 py-1.5 rounded bg-[#060B19] border border-slate-700 text-white" />
+                  <button
+                    type="button"
+                    onClick={handleSaveExperiment}
+                    className="px-3 py-1.5 rounded bg-[#00F5D4] text-slate-950 font-black flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Lưu EXP
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {experiments.length > 0 && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 rounded-xl border border-slate-800 bg-[#0B162C] p-3 overflow-x-auto">
+                <div className="font-bold text-[#00BBF9] mb-2">Bảng Tổng hợp Hiệu suất &amp; Chọn So sánh (Benchmarking)</div>
                 <table className="w-full text-[11px] text-left">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400">
-                      <th className="py-1">Mẫu</th>
-                      <th className="py-1">Thực tế (Actual)</th>
-                      <th className="py-1">Xác suất AI</th>
-                      <th className="py-1">Dự báo (Class)</th>
-                      <th className="py-1">Sai số |y - ŷ|</th>
+                      <th className="py-1">Chọn</th>
+                      <th className="py-1">Mã</th>
+                      <th className="py-1">Mô hình</th>
+                      <th className="py-1">Acc</th>
+                      <th className="py-1">F1</th>
+                      <th className="py-1">PR-AUC</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    {activeTrainedResult.predictions.map((p) => (
-                      <tr key={p.label} className="text-slate-300">
-                        <td className="py-1 font-mono text-white">{p.label}</td>
-                        <td className="py-1 font-mono">{p.actual}</td>
-                        <td className="py-1 font-mono text-cyan-300">{p.predictedProb}</td>
-                        <td className="py-1 font-mono">{p.predictedClass}</td>
-                        <td className="py-1 font-mono text-amber-300">{p.error}</td>
-                      </tr>
-                    ))}
+                    {experiments.map((ex) => {
+                      const checked = benchmarkIds.includes(ex.id);
+                      return (
+                        <tr key={ex.id}>
+                          <td className="py-1">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setBenchmarkIds((prev) =>
+                                  prev.includes(ex.id) ? prev.filter((x) => x !== ex.id) : [...prev, ex.id]
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="py-1 font-mono text-[#00F5D4]">{ex.id}</td>
+                          <td className="py-1 font-bold">{ex.algoName}</td>
+                          <td className="py-1 font-mono">{ex.result.accuracy}</td>
+                          <td className="py-1 font-mono text-emerald-400">{ex.result.f1Score}</td>
+                          <td className="py-1 font-mono">{ex.result.prAuc}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Biểu đồ ROC Curve & So sánh */}
+              <div className="lg:col-span-5 rounded-xl border border-slate-800 bg-[#0B162C] p-3">
+                <div className="font-bold text-[#9B5DE5] mb-2">Đường cong ROC (Benchmarking)</div>
+                <svg viewBox="0 0 220 150" className="w-full h-36 bg-[#060B19] rounded border border-slate-800">
+                  <line x1="20" y1="130" x2="200" y2="15" stroke="#334155" strokeDasharray="3 3" strokeWidth="1" />
+                  {benchmarkExps.map((ex, idx) => {
+                    const colors = ['#00F5D4', '#00BBF9', '#9B5DE5', '#f59e0b'];
+                    const pts = ex.result.rocCurve
+                      .map((p) => `${20 + p.x * 180},${130 - p.y * 115}`)
+                      .join(' ');
+                    return (
+                      <polyline
+                        key={ex.id}
+                        fill="none"
+                        stroke={colors[idx % colors.length]}
+                        strokeWidth="2"
+                        points={pts}
+                      />
+                    );
+                  })}
+                </svg>
               </div>
             </div>
           )}
         </div>
       )}
+
+      {/* KHU VỰC 06: AI SIMULATION ROOM 3D */}
+      {activeZone === 'SIMULATION' && <LabSimulationRoom3D trainedModels={trainedModels} />}
+
+      {/* KHU VỰC 07: RESEARCH REPORT (PDF / CSV) */}
+      {activeZone === 'REPORT' && <LabReportExporter experiments={experiments} />}
     </div>
   );
 };
