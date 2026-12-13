@@ -581,7 +581,27 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     damBeacon2.position.set(0, 1.58, 1.45);
     damGroup.add(damBeacon2);
 
-    // 7. Hạt bọt trắng xả lũ 3D
+    // Helper tạo texture hạt mềm chuẩn game
+    const makeSoftTex = (c0: string, c1: string, c2: string) => {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const g = c.getContext('2d')!;
+      const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+      gr.addColorStop(0, c0);
+      gr.addColorStop(0.45, c1);
+      gr.addColorStop(1, c2);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      const tx = new THREE.CanvasTexture(c);
+      tx.needsUpdate = true;
+      return tx;
+    };
+    const sprayTex = makeSoftTex('rgba(255,255,255,0.95)', 'rgba(186,230,253,0.6)', 'rgba(14,165,233,0)');
+    const emberTex = makeSoftTex('rgba(255,245,180,1)', 'rgba(255,105,20,0.85)', 'rgba(255,40,0,0)');
+    const smokeTex = makeSoftTex('rgba(71,85,105,0.75)', 'rgba(51,65,85,0.45)', 'rgba(15,23,42,0)');
+
+    // 7. Hạt bọt trắng xả lũ 3D (mềm mịn chuẩn game)
     const SPRAY_COUNT = 360;
     const sprayPositions = new Float32Array(SPRAY_COUNT * 3);
     const sprayLife = new Float32Array(SPRAY_COUNT);
@@ -593,10 +613,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const sprayGeo = new THREE.BufferGeometry();
     sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
     const sprayMat = new THREE.PointsMaterial({
+      map: sprayTex,
       color: 0xe0f7ff,
-      size: 0.16,
+      size: 0.34,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     scene.add(new THREE.Points(sprayGeo, sprayMat));
@@ -647,21 +669,87 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     scene.add(trunksInst);
     scene.add(crownsInst);
 
-    // Hạt lửa/khói TK-293
-    const FIRE_COUNT = 100;
+    // Hạt lửa, khói dày & ngọn lửa GLSL tại TK-293
+    const tkFireLight = new THREE.PointLight(0xff5a1f, 0, 12, 1.4);
+    tkFireLight.position.set(-1.9, 2.3, 7.4);
+    scene.add(tkFireLight);
+
+    const tkFireUniforms = { uTime: { value: 0 }, uIntensity: { value: 0 } };
+    const tkFireShaderMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: tkFireUniforms,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          p.x += sin(uTime * 6.5 + uv.y * 5.0) * 0.16 * uv.y;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uIntensity;
+        varying vec2 vUv;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float noise(vec2 p){
+          vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+        }
+        void main(){
+          if(uIntensity<=0.02) discard;
+          float n = noise(vec2(vUv.x*4.5, vUv.y*4.0 - uTime*3.8));
+          float shape = (1.0 - vUv.y) * (1.0 - abs(vUv.x - 0.5) * 2.1);
+          float fl = smoothstep(0.18, 0.72, shape + n*0.45 - vUv.y*0.2);
+          vec3 col = mix(vec3(0.95,0.18,0.02), vec3(1.0,0.75,0.15), fl);
+          gl_FragColor = vec4(col*1.7, fl * uIntensity);
+        }
+      `,
+    });
+    const tkFireGroup = new THREE.Group();
+    tkFireGroup.position.set(-1.9, 1.55, 7.4);
+    [0, Math.PI / 2].forEach((ang) => {
+      const fp = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.7, 6, 8), tkFireShaderMat);
+      fp.position.y = 0.75;
+      fp.rotation.y = ang;
+      tkFireGroup.add(fp);
+    });
+    scene.add(tkFireGroup);
+
+    const FIRE_COUNT = 120;
     const firePos = new Float32Array(FIRE_COUNT * 3);
     const fireLife = new Float32Array(FIRE_COUNT);
     for (let i = 0; i < FIRE_COUNT; i++) fireLife[i] = Math.random();
     const fireGeo = new THREE.BufferGeometry();
     fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
     const fireMat = new THREE.PointsMaterial({
-      color: 0xff6b2b,
-      size: 0.25,
+      map: emberTex,
+      size: 0.34,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    scene.add(new THREE.Points(fireGeo, fireMat));
+
+    const SMOKE_COUNT = 80;
+    const smokePos = new Float32Array(SMOKE_COUNT * 3);
+    const smokeLife = new Float32Array(SMOKE_COUNT);
+    for (let i = 0; i < SMOKE_COUNT; i++) smokeLife[i] = Math.random();
+    const smokeGeo = new THREE.BufferGeometry();
+    smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+    const smokeMat = new THREE.PointsMaterial({
+      map: smokeTex,
+      size: 1.15,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    scene.add(new THREE.Points(fireGeo, fireMat));
+    scene.add(new THREE.Points(smokeGeo, smokeMat));
 
     // 9. Cụm nhà 3D 9 thôn hạ du + Cầu & Xe chạy trên tuyến QL14C / TL681
     const villageCoords = [
@@ -1130,21 +1218,40 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         rainMat.opacity = 0;
       }
 
-      // Hạt cháy/khói TK-293
+      // Ngọn lửa GLSL, tàn lửa & khói dày TK-293
       const fireRisk = s.tk293Temp >= 36 || s.tk293Smoke >= 25;
-      fireMat.opacity = fireRisk ? 0.85 : 0;
+      const isHotFire = s.tk293Temp >= 45 || s.tk293Smoke >= 50;
+      tkFireUniforms.uTime.value = t;
+      tkFireUniforms.uIntensity.value += ((isHotFire ? 1.0 : fireRisk ? 0.55 : 0.0) - tkFireUniforms.uIntensity.value) * 0.08;
+      tkFireLight.intensity = fireRisk ? (isHotFire ? 12 : 5) + Math.sin(t * 16) * 2.5 : 0;
+      fireMat.opacity = fireRisk ? 0.92 : 0;
+      smokeMat.opacity = fireRisk ? (isHotFire ? 0.78 : 0.45) : 0;
       if (fireRisk) {
         const fAttr = fireGeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < FIRE_COUNT; i++) {
-          fireLife[i] += dt * 0.65;
+          fireLife[i] += dt * 0.75;
           if (fireLife[i] >= 1) fireLife[i] = 0;
           const p = fireLife[i];
-          const fx = -1.9 + Math.sin(i * 2.1 + t) * (0.25 + p * 0.65);
-          const fz = 7.4 + Math.cos(i * 1.7 + t) * (0.25 + p * 0.55);
-          const fy = 1.65 + p * 2.4;
+          const fx = -1.9 + Math.sin(i * 2.1 + t * 2.5) * (0.25 + p * 0.85);
+          const fz = 7.4 + Math.cos(i * 1.7 + t * 2.2) * (0.25 + p * 0.75);
+          const fy = 1.65 + p * (isHotFire ? 3.2 : 1.9);
           fAttr.setXYZ(i, fx, fy, fz);
         }
         fAttr.needsUpdate = true;
+
+        const sAttr = smokeGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < SMOKE_COUNT; i++) {
+          smokeLife[i] += dt * 0.35;
+          if (smokeLife[i] >= 1) smokeLife[i] = 0;
+          const p = smokeLife[i];
+          sAttr.setXYZ(
+            i,
+            -1.9 + p * 0.8 + Math.sin(i + t) * (0.25 + p * 0.6),
+            2.2 + p * 4.2,
+            7.4 + Math.cos(i * 1.3 + t) * (0.25 + p * 0.5)
+          );
+        }
+        sAttr.needsUpdate = true;
       }
 
       // Render qua EffectComposer (UnrealBloom)
