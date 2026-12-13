@@ -199,6 +199,14 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     terrain.receiveShadow = true;
     scene.add(terrain);
 
+    // Đế sa bàn kim loại tối màu bên dưới mô hình rừng TK-293
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(20.4, 0.5, 18.4),
+      new THREE.MeshStandardMaterial({ color: 0x0b1322, roughness: 0.4, metalness: 0.65 })
+    );
+    plinth.position.y = -0.25;
+    scene.add(plinth);
+
     // 320 cây rừng 2 tầng tán lá siêu thật
     const TREE_N = 320;
     const trunkGeo = new THREE.CylinderGeometry(0.035, 0.06, 0.45, 7);

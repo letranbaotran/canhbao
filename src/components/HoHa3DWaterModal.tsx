@@ -39,26 +39,27 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0c243c);
-    scene.fog = new THREE.FogExp2(0x0c243c, 0.02);
+    scene.fog = new THREE.FogExp2(0x16395c, 0.015);
 
     const w = container.clientWidth || 960;
     const h = container.clientHeight || 520;
-    const camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 130);
-    camera.position.set(8.8, 6.8, 10.2);
+    const camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 150);
+    camera.position.set(9.2, 7.2, 10.6);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const composer = new EffectComposer(renderer);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.5, 0.85);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.5, 0.86);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -68,15 +69,37 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI * 0.47;
 
+    // Sky Dome Shader
+    const skyUniforms = {
+      uTop: { value: new THREE.Color(0x1e64b8) },
+      uHoriz: { value: new THREE.Color(0x88c5ee) },
+    };
+    const skyGeo = new THREE.SphereGeometry(80, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: skyUniforms,
+      vertexShader: `varying vec3 vPos; void main(){ vPos=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uTop, uHoriz; varying vec3 vPos;
+        void main(){
+          float h = clamp(normalize(vPos).y * 1.2, 0.0, 1.0);
+          gl_FragColor = vec4(mix(uHoriz, uTop, pow(h, 0.65)), 1.0);
+        }
+      `,
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
     const hemi = new THREE.HemisphereLight(0xbbe2ff, 0x1e293b, 0.9);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff5de, 2.1);
+    const sun = new THREE.DirectionalLight(0xfff5de, 2.15);
     sun.position.set(10, 15, 8);
     sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
     scene.add(sun);
 
-    // Lòng hồ & bờ cỏ bao quanh Hồ Ea Súp Hạ
-    const bankGeo = new THREE.RingGeometry(5.8, 12.5, 48);
+    // Lòng hồ & bờ cỏ + 36 cây ven hồ
+    const bankGeo = new THREE.RingGeometry(5.8, 13.0, 48);
     bankGeo.rotateX(-Math.PI / 2);
     const bank = new THREE.Mesh(
       bankGeo,
@@ -86,95 +109,171 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     bank.receiveShadow = true;
     scene.add(bank);
 
-    // Mặt nước Hồ Ea Súp Hạ trong xanh
-    const lakeGeo = new THREE.CircleGeometry(6.2, 48);
+    const treeCrownMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.9 });
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      if (Math.abs(a + Math.PI / 2) < 0.35) continue; // Chừa lối cho trạm bơm
+      const rad = 7.0 + (i % 3) * 1.1;
+      const tx = Math.cos(a) * rad;
+      const tz = Math.sin(a) * rad;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.4, 6), trunkMat);
+      trunk.position.set(tx, 0.42, tz);
+      scene.add(trunk);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.78, 7), treeCrownMat);
+      crown.position.set(tx, 0.9, tz);
+      crown.castShadow = true;
+      scene.add(crown);
+    }
+
+    // Mặt nước GLSL Shader trong xanh của Hồ Ea Súp Hạ
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x0369a1) },
+      uShallow: { value: new THREE.Color(0x22d3ee) },
+    };
+    const lakeGeo = new THREE.CircleGeometry(6.2, 64);
     lakeGeo.rotateX(-Math.PI / 2);
-    const lakeMat = new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.25,
-      roughness: 0.1,
-      metalness: 0.35,
+    const lakeMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.88,
+      uniforms: waterUniforms,
+      vertexShader: `
+        uniform float uTime; varying vec3 vWPos; varying vec3 vNorm; varying float vW;
+        void main(){
+          vec3 p = position;
+          float w = sin(p.x*2.2+uTime*2.1)*cos(p.z*2.0-uTime*1.7)*0.025;
+          p.y += w; vW = w;
+          vec4 wp = modelMatrix * vec4(p,1.0); vWPos = wp.xyz;
+          vNorm = normalize(vec3(-cos(p.x*2.2+uTime*2.1)*0.05, 1.0, sin(p.z*2.0-uTime*1.7)*0.04));
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uDeep, uShallow; varying vec3 vWPos, vNorm; varying float vW;
+        void main(){
+          vec3 V = normalize(cameraPosition - vWPos);
+          vec3 N = normalize(vNorm);
+          vec3 L = normalize(vec3(0.55, 0.75, 0.45));
+          float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          vec3 col = mix(uDeep, uShallow, clamp(0.52 + vW*10.0, 0.0, 1.0));
+          col = mix(col, vec3(0.7, 0.92, 1.0), fr * 0.5);
+          float spec = pow(max(dot(N, normalize(L + V)), 0.0), 96.0);
+          col += vec3(1.0, 0.97, 0.88) * spec * 1.35;
+          gl_FragColor = vec4(col, 0.87);
+        }
+      `,
     });
     const lake = new THREE.Mesh(lakeGeo, lakeMat);
-    lake.position.y = 0.15;
+    lake.position.y = 0.16;
     scene.add(lake);
 
-    // Tháp thu nước sinh hoạt (Water Intake Tower) ở giữa hồ + cầu dẫn vào bờ
+    // Tháp thu nước sinh hoạt + Cầu dẫn
     const tower = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.65, 0.82, 2.2, 16),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
+      new THREE.CylinderGeometry(0.68, 0.85, 2.3, 18),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })
     );
-    tower.position.set(0, 1.0, 0);
+    tower.position.set(0, 1.05, 0);
     tower.castShadow = true;
     scene.add(tower);
 
     const towerRoof = new THREE.Mesh(
-      new THREE.ConeGeometry(0.85, 0.65, 16),
+      new THREE.ConeGeometry(0.88, 0.65, 18),
       new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
     );
-    towerRoof.position.set(0, 2.4, 0);
+    towerRoof.position.set(0, 2.45, 0);
     scene.add(towerRoof);
 
     const towerBeacon = new THREE.Mesh(
       new THREE.SphereGeometry(0.14, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.2 })
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.3 })
     );
-    towerBeacon.position.set(0, 2.85, 0);
+    towerBeacon.position.set(0, 2.9, 0);
     scene.add(towerBeacon);
 
     const walkway = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.12, 6.5),
+      new THREE.BoxGeometry(0.48, 0.12, 6.5),
       new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
     );
     walkway.position.set(0, 1.15, -3.2);
+    walkway.castShadow = true;
     scene.add(walkway);
 
-    // Trạm bơm xử lý nước sạch trên bờ Bắc
+    // Trạm xử lý nước sạch & 2 bể lắng tròn trên bờ Bắc
     const pumpHouse = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 1.2, 1.6),
-      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 })
+      new THREE.BoxGeometry(2.4, 1.25, 1.6),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 })
     );
-    pumpHouse.position.set(0, 0.8, -6.8);
+    pumpHouse.position.set(0, 0.82, -7.0);
     pumpHouse.castShadow = true;
     scene.add(pumpHouse);
 
-    // Hàng phao vàng bảo vệ vùng cấm nuôi trồng thủy sản lồng bè
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
+    const windowStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 0.32, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xfbbf24, emissiveIntensity: 1.4 })
+    );
+    windowStrip.position.set(0, 0.95, -6.18);
+    scene.add(windowStrip);
+
+    [-2.2, 2.2].forEach((tx) => {
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 0.85, 0.75, 24),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
+      );
+      tank.position.set(tx, 0.55, -7.0);
+      tank.castShadow = true;
+      scene.add(tank);
+      const tankWater = new THREE.Mesh(
+        new THREE.CircleGeometry(0.75, 24),
+        new THREE.MeshStandardMaterial({ color: 0x22d3ee, roughness: 0.15 })
+      );
+      tankWater.rotation.x = -Math.PI / 2;
+      tankWater.position.set(tx, 0.94, -7.0);
+      scene.add(tankWater);
+    });
+
+    // Hàng phao vàng bảo vệ vùng cấm lồng bè
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
       const buoy = new THREE.Mesh(
         new THREE.SphereGeometry(0.11, 10, 10),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.8 })
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 1.0 })
       );
       buoy.position.set(Math.cos(a) * 3.4, 0.22, Math.sin(a) * 3.4);
       scene.add(buoy);
     }
 
-    // Tàu tuần tra bảo vệ nguồn nước 3D
+    // Tàu tuần tra bảo vệ nguồn nước 3D + Vệt sóng rẽ nước
     const boat = new THREE.Group();
     const hull = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.22, 1.05),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+      new THREE.BoxGeometry(0.48, 0.22, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
     );
+    hull.castShadow = true;
     boat.add(hull);
     const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.25, 0.42),
+      new THREE.BoxGeometry(0.34, 0.26, 0.44),
       new THREE.MeshStandardMaterial({ color: 0x0ea5e9 })
     );
     cabin.position.y = 0.2;
     boat.add(cabin);
     const searchlight = new THREE.Mesh(
-      new THREE.ConeGeometry(0.55, 1.8, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.2, side: THREE.DoubleSide })
+      new THREE.ConeGeometry(0.58, 1.9, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
     );
     searchlight.rotation.x = Math.PI / 2;
-    searchlight.position.set(0, 0.2, 1.35);
+    searchlight.position.set(0, 0.2, 1.4);
     boat.add(searchlight);
+    const wake = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 1.5, 4),
+      new THREE.MeshBasicMaterial({ color: 0xe0f7ff, transparent: true, opacity: 0.45 })
+    );
+    wake.rotation.x = -Math.PI / 2;
+    wake.scale.set(1, 1, 0.05);
+    wake.position.set(0, -0.02, -1.2);
+    boat.add(wake);
     scene.add(boat);
 
-    // Lồng bè vi phạm 3D (chỉ hiện khi illegalCages > 0)
+    // Lồng bè vi phạm 3D
     const cageGroup = new THREE.Group();
     const cageBeaconMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
@@ -186,14 +285,14 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
       [-2.1, 2.3],
     ].forEach(([cx, cz]) => {
       const raft = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.14, 0.9),
+        new THREE.BoxGeometry(1.15, 0.14, 0.92),
         new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.7 })
       );
       raft.position.set(cx, 0.2, cz);
       cageGroup.add(raft);
 
       const alarm = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), cageBeaconMat);
-      alarm.position.set(cx, 0.55, cz);
+      alarm.position.set(cx, 0.56, cz);
       cageGroup.add(alarm);
     });
     scene.add(cageGroup);
@@ -217,13 +316,21 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
       const t = clock.getElapsedTime();
       const s = stateRef.current;
 
-      scene.background = new THREE.Color(s.nightView ? 0x040b18 : 0x0c243c);
-      sun.intensity = s.nightView ? 0.65 : 2.1;
+      waterUniforms.uTime.value = t;
+      if (s.nightView) {
+        skyUniforms.uTop.value.setHex(0x040814);
+        skyUniforms.uHoriz.value.setHex(0x0f1f3d);
+        (scene.fog as THREE.FogExp2).color.setHex(0x071226);
+        sun.intensity = 0.65;
+      } else {
+        skyUniforms.uTop.value.setHex(0x1e64b8);
+        skyUniforms.uHoriz.value.setHex(0x88c5ee);
+        (scene.fog as THREE.FogExp2).color.setHex(0x74b2db);
+        sun.intensity = 2.15;
+      }
 
-      lake.position.y = 0.14 + Math.sin(t * 2.0) * 0.015;
-      lakeMat.color.setHex(s.illegalCages > 0 ? 0x0e7490 : 0x06b6d4);
+      waterUniforms.uDeep.value.setHex(s.illegalCages > 0 ? 0x0e5a6f : 0x0369a1);
 
-      // Tàu tuần tra chạy vòng quanh tháp thu nước
       const bx = Math.cos(t * 0.45) * 4.4;
       const bz = Math.sin(t * 0.45) * 4.4;
       boat.position.set(bx, 0.22, bz);
@@ -244,6 +351,7 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
       composer.dispose();
       bankGeo.dispose();
       lakeGeo.dispose();
+      skyGeo.dispose();
       renderer.dispose();
     };
   }, [isOpen]);
@@ -264,11 +372,11 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
               <h2 className="font-bold text-sm sm:text-base flex items-center gap-2">
                 MÔ HÌNH 3D HỒ EA SÚP HẠ &amp; BẢO VỆ NGUỒN NƯỚC SINH HOẠT
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-300/20 text-sky-100 border border-sky-200/40 inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> 3D Water Protection
+                  <Sparkles className="w-3 h-3" /> GLSL Water + HDR Bloom
                 </span>
               </h2>
               <p className="text-[11px] text-sky-100">
-                Tháp thu nước sinh hoạt • Trạm bơm • Phao vùng cấm • Tàu tuần tra 3D • Quy tắc bất biến: Cấm lồng bè
+                Nước GLSL phản chiếu • Tháp thu nước &amp; 2 bể lắng • Tàu tuần tra rẽ sóng • Cấm lồng bè
               </p>
             </div>
           </div>
@@ -340,4 +448,3 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     </div>
   );
 };
-
