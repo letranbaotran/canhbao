@@ -7,7 +7,6 @@ import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
 import { EaSupChatbotWidget } from './EaSupChatbotWidget';
 import { EaSup3DTerrainModal } from './EaSup3DTerrainModal';
-import { EasupResearchSuite } from './research/EasupResearchSuite';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -1223,11 +1222,6 @@ export const CommandCenterDashboard: React.FC = () => {
           )}
         </div>
       </main>
-
-      {/* EASUP RESEARCH – ADVANCED AI INTELLIGENCE SYSTEM (Full-Width 3 Modules) */}
-      <div className="max-w-7xl w-full mx-auto px-3 sm:px-4 pb-6">
-        <EasupResearchSuite />
-      </div>
 
       {/* MODAL NGUỒN DỮ LIỆU & KIỂM ĐỊNH KHOA HỌC */}
       {showScientificModal && (
