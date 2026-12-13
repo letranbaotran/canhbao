@@ -193,6 +193,17 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [equippedTool, setEquippedTool] = useState<'NONE' | 'AXE' | 'ROD'>('NONE');
   const [envMode, setEnvMode] = useState<'DISASTER_MANUAL' | 'NATURE_RANDOM'>('DISASTER_MANUAL');
   const [natureEventLabel, setNatureEventLabel] = useState<string>('Trời quang bình thường');
+  const [gameEnv, setGameEnv] = useState({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
+  const calcGameQ = (z: number) =>
+    z < 217.54
+      ? 45
+      : z < 217.58
+      ? Math.round(100 + ((z - 217.54) / 0.04) * 250)
+      : z < 217.85
+      ? Math.round(350 + ((z - 217.58) / 0.27) * 250)
+      : z < 218.46
+      ? Math.round(600 + ((z - 217.85) / 0.61) * 475)
+      : 1075;
   const equippedToolRef = useRef<'NONE' | 'AXE' | 'ROD'>('NONE');
   equippedToolRef.current = equippedTool;
 
@@ -225,7 +236,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
   };
 
-  // Chế độ Tự Nhiên: Chỉ chạy thiên tai ngẫu nhiên khi đang ở trong Game và bật nút Tự Nhiên (Ngẫu nhiên)
+  // Chế độ Tự Nhiên: Chỉ chạy thiên tai ngẫu nhiên nội bộ trong Game, tuyệt đối không đẩy cảnh báo ra ngoài trang chủ
   useEffect(() => {
     if (!gameMode && envMode === 'NATURE_RANDOM') {
       setEnvMode('DISASTER_MANUAL');
@@ -234,25 +245,18 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const triggerRandomNature = () => {
       const roll = Math.random();
       if (roll < 0.34) {
-        updateHoThuongElevation(216.3);
-        setIotData(
-          { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
-          { broadcast: false }
-        );
+        setGameEnv({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
         setNatureEventLabel('🌤️ Trời quang tạnh ráo — An toàn di chuyển');
       } else if (roll < 0.68) {
         const z = roll < 0.52 ? 217.54 : 217.85;
-        updateHoThuongElevation(z);
+        setGameEnv((prev) => ({ ...prev, z, q: calcGameQ(z) }));
         setNatureEventLabel(
           z >= 217.85
             ? '🌊 LŨ QUÉT BĐ III NGẪU NHIÊN! CHẠY VÀO NHÀ TRÚ ẨN!'
             : '🌧️ MƯA LỚN NƯỚC DÂNG BĐ I! TÌM NƠI TRÚ ẨN!'
         );
       } else {
-        setIotData(
-          { ...iotData, tk293: { ...iotData.tk293, temperature: 47.5, smokeCo: 68 } },
-          { broadcast: false }
-        );
+        setGameEnv((prev) => ({ ...prev, temp: 47.5, smoke: 68 }));
         setNatureEventLabel('🔥 CHÁY RỪNG NGẪU NHIÊN TK-293! VÀO NHÀ TRÚ ẨN!');
       }
     };
@@ -387,13 +391,13 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   });
 
   simStateRef.current = {
-    hoThuongZ: iotData.hoThuong.elevation,
-    dischargeQ: iotData.hoThuong.discharge,
+    hoThuongZ: gameMode ? gameEnv.z : iotData.hoThuong.elevation,
+    dischargeQ: gameMode ? gameEnv.q : iotData.hoThuong.discharge,
     hoHaZ: iotData.hoHa.elevation,
     floodTotalHa: hydraulicModel.totalFloodedAreaHa,
     affectedHouseholds: hydraulicModel.affectedHouseholds,
-    tk293Temp: iotData.tk293.temperature,
-    tk293Smoke: iotData.tk293.smokeCo,
+    tk293Temp: gameMode ? gameEnv.temp : iotData.tk293.temperature,
+    tk293Smoke: gameMode ? gameEnv.smoke : iotData.tk293.smokeCo,
     hoTrungChuyenDO: iotData.hoTrungChuyen.dissolvedOxygen,
     hoTrungChuyenPH: iotData.hoTrungChuyen.ph,
     scenarioId,
@@ -2116,17 +2120,16 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isAlert = iotData.hoThuong.discharge >= 100;
-  const isEmergency = iotData.hoThuong.discharge >= 600;
+  const activeZ = gameMode ? gameEnv.z : iotData.hoThuong.elevation;
+  const activeQ = gameMode ? gameEnv.q : iotData.hoThuong.discharge;
+  const activeTemp = gameMode ? gameEnv.temp : iotData.tk293.temperature;
+  const activeSmoke = gameMode ? gameEnv.smoke : iotData.tk293.smokeCo;
+
+  const isAlert = activeQ >= 100;
+  const isEmergency = activeQ >= 600;
   const openGates =
-    iotData.hoThuong.discharge >= 600
-      ? 3
-      : iotData.hoThuong.discharge >= 350
-      ? 2
-      : iotData.hoThuong.discharge >= 20
-      ? 1
-      : 0;
-  const fireRisk = iotData.tk293.temperature >= 36 || iotData.tk293.smokeCo >= 25;
+    activeQ >= 600 ? 3 : activeQ >= 350 ? 2 : activeQ >= 20 ? 1 : 0;
+  const fireRisk = activeTemp >= 36 || activeSmoke >= 25;
 
   return (
     <div className="fixed inset-0 z-[2000] bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
@@ -2270,7 +2273,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               {
                 id: 'hoThuong',
                 title: 'Hồ Ea Súp Thượng',
-                sub: `${iotData.hoThuong.elevation.toFixed(2)} m`,
+                sub: `${activeZ.toFixed(2)} m`,
                 cls: isEmergency
                   ? 'border-red-400/70 bg-red-950/85 text-red-100'
                   : isAlert
@@ -2280,7 +2283,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               {
                 id: 'dam',
                 title: `Đập chính (${openGates}/3 cửa)`,
-                sub: `${iotData.hoThuong.discharge.toLocaleString('vi-VN')} m³/s`,
+                sub: `${activeQ.toLocaleString('vi-VN')} m³/s`,
                 cls: isEmergency
                   ? 'border-red-400/70 bg-red-950/85 text-red-100'
                   : isAlert
@@ -2296,7 +2299,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               {
                 id: 'tk293',
                 title: 'Rừng TK-293',
-                sub: `${iotData.tk293.temperature.toFixed(1)}°C · ${iotData.tk293.smokeCo} ppm`,
+                sub: `${activeTemp.toFixed(1)}°C · ${activeSmoke} ppm`,
                 cls: fireRisk
                   ? 'border-orange-400/80 bg-red-950/85 text-orange-100'
                   : 'border-emerald-400/70 bg-slate-900/85 text-emerald-100',
@@ -2612,11 +2615,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               <button
                 onClick={() => {
                   setEnvMode('DISASTER_MANUAL');
-                  updateHoThuongElevation(216.3);
-                  setIotData(
-                    { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
-                    { broadcast: true }
-                  );
+                  setGameEnv({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
                 }}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                   envMode === 'DISASTER_MANUAL'
@@ -2658,12 +2657,15 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                   min={205.4}
                   max={219.8}
                   step={0.01}
-                  value={iotData.hoThuong.elevation}
-                  onChange={(e) => updateHoThuongElevation(parseFloat(e.target.value))}
+                  value={gameEnv.z}
+                  onChange={(e) => {
+                    const z = parseFloat(e.target.value);
+                    setGameEnv((prev) => ({ ...prev, z, q: calcGameQ(z) }));
+                  }}
                   className="w-full accent-cyan-400 cursor-pointer"
                 />
                 <span className="text-xs font-bold text-cyan-300 w-14 text-right">
-                  {iotData.hoThuong.elevation.toFixed(2)}m
+                  {gameEnv.z.toFixed(2)}m
                 </span>
               </div>
 
@@ -2677,25 +2679,19 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                   min={26}
                   max={55}
                   step={0.5}
-                  value={iotData.tk293.temperature}
+                  value={gameEnv.temp}
                   onChange={(e) => {
                     const t = parseFloat(e.target.value);
-                    setIotData(
-                      {
-                        ...iotData,
-                        tk293: {
-                          ...iotData.tk293,
-                          temperature: t,
-                          smokeCo: t >= 45 ? 65 : t >= 36 ? 32 : 11,
-                        },
-                      },
-                      { broadcast: true }
-                    );
+                    setGameEnv((prev) => ({
+                      ...prev,
+                      temp: t,
+                      smoke: t >= 45 ? 65 : t >= 36 ? 32 : 11,
+                    }));
                   }}
                   className="w-full accent-orange-400 cursor-pointer"
                 />
                 <span className="text-xs font-bold text-orange-300 w-12 text-right">
-                  {iotData.tk293.temperature.toFixed(1)}°C
+                  {gameEnv.temp.toFixed(1)}°C
                 </span>
               </div>
             </div>
