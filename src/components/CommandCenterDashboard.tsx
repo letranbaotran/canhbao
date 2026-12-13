@@ -63,6 +63,7 @@ import {
 
 export const CommandCenterDashboard: React.FC = () => {
   const [show3DModal, setShow3DModal] = useState<boolean>(false);
+  const [modal3DPreset, setModal3DPreset] = useState<'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST'>('ALL');
   const [telemetryTab, setTelemetryTab] = useState<'LIVE' | 'SIMULATOR'>('LIVE');
   const [currentUser, setCurrentUser] = useState<CurrentSessionUser>({
     email: '',
@@ -442,9 +443,15 @@ export const CommandCenterDashboard: React.FC = () => {
       {/* 2. Thanh Chỉ số Giám sát Trọng điểm Thời gian thực */}
       <header className="bg-white border-b border-[#0A4393]/20 px-2 sm:px-4 py-2 shadow-sm">
         <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2.5 text-xs font-mono">
-          {/* 1. Hồ Thượng (Xanh da trời đậm - Đầu tiên) */}
-          <div
-            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs ${
+          {/* 1. Hồ Thượng (Bấm mở Mô hình 3D Game Đập & Xả lũ) */}
+          <button
+            type="button"
+            onClick={() => {
+              setModal3DPreset('DAM');
+              setShow3DModal(true);
+            }}
+            title="Nhấn để mở Mô hình 3D Game: Đập chính 3 cửa tràn & Xả lũ Hồ Thượng"
+            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-110 active:scale-[0.98] ${
               isHoThuongRed
                 ? 'emergency-flash text-white'
                 : iotData.hoThuong.elevation >= 208.5
@@ -454,18 +461,25 @@ export const CommandCenterDashboard: React.FC = () => {
           >
             <Droplets className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isHoThuongRed ? 'text-white siren-wobble' : 'text-sky-300'}`} />
             <div className="min-w-0 flex-1">
-              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate ${isHoThuongRed ? 'text-rose-100' : 'text-blue-200'}`}>
-                HỒ THƯỢNG
+              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate flex items-center justify-between ${isHoThuongRed ? 'text-rose-100' : 'text-blue-200'}`}>
+                <span>HỒ THƯỢNG</span>
+                <span className="text-[8px] opacity-80 hidden sm:inline">3D ↗</span>
               </div>
               <div className="font-extrabold text-[10px] sm:text-xs truncate">
                 {iotData.hoThuong.elevation}m {isHoThuongRed ? '🚨 XẢ LŨ' : iotData.hoThuong.elevation >= 208.5 ? '(BĐ II)' : '(An toàn)'}
               </div>
             </div>
-          </div>
+          </button>
 
-          {/* 2. Hồ Hạ (Xanh da trời nhạt - Thứ hai) */}
-          <div
-            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs ${
+          {/* 2. Hồ Hạ (Bấm mở Mô hình 3D Game Hồ Hạ & Hạ du 9 thôn) */}
+          <button
+            type="button"
+            onClick={() => {
+              setModal3DPreset('DOWNSTREAM');
+              setShow3DModal(true);
+            }}
+            title="Nhấn để mở Mô hình 3D Game: Hồ Ea Súp Hạ & Vùng ngập hạ du 9 thôn"
+            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-95 active:scale-[0.98] ${
               isHoHaRed
                 ? 'emergency-flash text-white'
                 : 'bg-[#E1EFFF] border-[#B8D7FF] text-[#0A4393]'
@@ -473,18 +487,25 @@ export const CommandCenterDashboard: React.FC = () => {
           >
             <Droplets className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isHoHaRed ? 'text-white siren-wobble' : 'text-[#0A4393]'}`} />
             <div className="min-w-0 flex-1">
-              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate ${isHoHaRed ? 'text-rose-100' : 'text-[#0A4393]/80'}`}>
-                HỒ HẠ
+              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate flex items-center justify-between ${isHoHaRed ? 'text-rose-100' : 'text-[#0A4393]/80'}`}>
+                <span>HỒ HẠ</span>
+                <span className="text-[8px] opacity-75 hidden sm:inline">3D ↗</span>
               </div>
               <div className="font-extrabold text-[10px] sm:text-xs truncate">
                 {isHoHaRed ? `⛔ CÓ ${iotData.hoHa.illegalCages} LỒNG BÈ!` : 'Ổn định'}
               </div>
             </div>
-          </div>
+          </button>
 
-          {/* 3. Lâm Nghiệp (Xanh lá cây - Thứ ba) */}
-          <div
-            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs ${
+          {/* 3. Lâm Nghiệp (Bấm mở Mô hình 3D Game Cháy rừng TK-293) */}
+          <button
+            type="button"
+            onClick={() => {
+              setModal3DPreset('FOREST');
+              setShow3DModal(true);
+            }}
+            title="Nhấn để mở Mô hình 3D Game: Đồi rừng khộp & Cháy rừng Tiểu khu 293"
+            className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs text-left cursor-pointer hover:brightness-110 active:scale-[0.98] ${
               isTk293Red
                 ? 'emergency-flash text-white'
                 : 'bg-[#15803D] border-[#166534] text-white'
@@ -492,19 +513,23 @@ export const CommandCenterDashboard: React.FC = () => {
           >
             <Flame className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isTk293Red ? 'text-white siren-wobble' : 'text-amber-300'}`} />
             <div className="min-w-0 flex-1">
-              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate ${isTk293Red ? 'text-rose-100' : 'text-emerald-100'}`}>
-                LÂM NGHIỆP
+              <div className={`text-[9px] sm:text-[10px] uppercase font-bold tracking-tight truncate flex items-center justify-between ${isTk293Red ? 'text-rose-100' : 'text-emerald-100'}`}>
+                <span>LÂM NGHIỆP</span>
+                <span className="text-[8px] opacity-80 hidden sm:inline">3D ↗</span>
               </div>
               <div className="font-extrabold text-[10px] sm:text-xs truncate">
                 {iotData.tk293.temperature}°C {isTk293Red ? '🚨 BÁO CHÁY!' : '(Ổn định)'}
               </div>
             </div>
-          </div>
+          </button>
 
-          {/* 4. Nút mở Mô hình 3D Thủy văn & Địa hình Ea Súp */}
+          {/* 4. Nút mở Mô hình 3D Toàn lưu vực */}
           <button
             type="button"
-            onClick={() => setShow3DModal(true)}
+            onClick={() => {
+              setModal3DPreset('ALL');
+              setShow3DModal(true);
+            }}
             className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-[#0A4393]/40 bg-gradient-to-r from-[#0A4393] to-[#0E7490] hover:brightness-110 text-white transition-all min-w-0 shadow-xs cursor-pointer"
             title="Mở Mô hình 3D Địa hình & Thủy văn Lưu vực xã Ea Súp"
           >
@@ -1510,8 +1535,17 @@ export const CommandCenterDashboard: React.FC = () => {
       )}
 
       {/* Chatbot Trợ lý AI & Mô hình 3D Thủy văn Địa hình */}
-      <EaSupChatbotWidget onOpen3DModel={() => setShow3DModal(true)} />
-      <EaSup3DTerrainModal isOpen={show3DModal} onClose={() => setShow3DModal(false)} />
+      <EaSupChatbotWidget
+        onOpen3DModel={() => {
+          setModal3DPreset('ALL');
+          setShow3DModal(true);
+        }}
+      />
+      <EaSup3DTerrainModal
+        isOpen={show3DModal}
+        onClose={() => setShow3DModal(false)}
+        initialPreset={modal3DPreset}
+      />
 
       {/* 4. Footer Thông Tin Đề Tài */}
       <footer className="bg-[#0A4393] border-t border-[#083576] py-3.5 px-4 text-center text-xs text-white font-mono">

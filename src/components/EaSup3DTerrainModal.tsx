@@ -28,6 +28,7 @@ import { useTelemetryStore } from '@/services/telemetryStore';
 interface EaSup3DTerrainModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialPreset?: 'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST';
 }
 
 type CameraPreset = 'ALL' | 'DAM' | 'DOWNSTREAM' | 'FOREST';
@@ -98,15 +99,19 @@ function sampleTerrainHeight(x: number, z: number): number {
   return Math.max(-0.68, h);
 }
 
-export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen, onClose }) => {
+export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
+  isOpen,
+  onClose,
+  initialPreset = 'ALL',
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const { iotData, hydraulicModel, scenarioId, updateHoThuongElevation, applyMikeFloodScenario } =
+  const { iotData, hydraulicModel, scenarioId, setIotData, updateHoThuongElevation, applyMikeFloodScenario } =
     useTelemetryStore();
 
-  const [activePreset, setActivePreset] = useState<CameraPreset>('ALL');
+  const [activePreset, setActivePreset] = useState<CameraPreset>(initialPreset);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('DAY');
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('AUTO');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
@@ -182,6 +187,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
       };
     }
   };
+
+  useEffect(() => {
+    if (isOpen) {
+      applyCameraPreset(initialPreset);
+    }
+  }, [isOpen, initialPreset]);
 
   const handleCapture3D = () => {
     const renderer = rendererRef.current;
@@ -1490,56 +1501,119 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({ isOpen
 
         {/* Thanh điều khiển mô phỏng đồng bộ TelemetryStore */}
         <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1 min-w-[230px]">
-            <span className="text-xs text-slate-300 whitespace-nowrap flex items-center gap-1.5">
-              <Waves className="w-4 h-4 text-cyan-400" />
-              Mực nước 3D:
-            </span>
-            <input
-              type="range"
-              min={205.4}
-              max={219.8}
-              step={0.01}
-              value={iotData.hoThuong.elevation}
-              onChange={(e) => updateHoThuongElevation(parseFloat(e.target.value))}
-              className="w-full accent-cyan-400 cursor-pointer"
-            />
-            <span className="text-xs font-bold text-cyan-300 w-16 text-right">
-              {iotData.hoThuong.elevation.toFixed(2)}m
-            </span>
-          </div>
+          {activePreset === 'FOREST' ? (
+            <>
+              <div className="flex items-center gap-3 flex-1 min-w-[230px]">
+                <span className="text-xs text-orange-300 whitespace-nowrap flex items-center gap-1.5 font-semibold">
+                  <Flame className="w-4 h-4 text-orange-400" />
+                  Nhiệt độ TK-293 (3D):
+                </span>
+                <input
+                  type="range"
+                  min={26}
+                  max={55}
+                  step={0.5}
+                  value={iotData.tk293.temperature}
+                  onChange={(e) => {
+                    const t = parseFloat(e.target.value);
+                    setIotData(
+                      {
+                        ...iotData,
+                        tk293: {
+                          ...iotData.tk293,
+                          temperature: t,
+                          smokeCo: t >= 45 ? 65 : t >= 36 ? 32 : 11,
+                        },
+                      },
+                      { broadcast: true }
+                    );
+                  }}
+                  className="w-full accent-orange-400 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-orange-300 w-16 text-right">
+                  {iotData.tk293.temperature.toFixed(1)}°C
+                </span>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { z: 216.3, label: '216.30m (An toàn)' },
-              { z: 217.54, label: '217.54m (BĐ I)' },
-              { z: 217.85, label: '217.85m (BĐ III)' },
-              { z: 218.62, label: '218.62m (P=1%)' },
-            ].map((m) => (
-              <button
-                key={m.z}
-                onClick={() => updateHoThuongElevation(m.z)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                  Math.abs(iotData.hoThuong.elevation - m.z) < 0.03
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-            <button
-              onClick={() => applyMikeFloodScenario('KB2_1')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
-                scenarioId === 'KB2_1'
-                  ? 'bg-red-600 text-white'
-                  : 'bg-red-950/70 text-red-300 border border-red-500/40 hover:bg-red-900/70'
-              }`}
-            >
-              <Flame className="w-3.5 h-3.5" />
-              KB2.1 Vỡ đập
-            </button>
-          </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { t: 32.4, s: 11, label: '32.4°C (Ổn định)' },
+                  { t: 41.5, s: 35, label: '41.5°C (Nguy cơ cao)' },
+                  { t: 48.0, s: 72, label: '48.0°C (Cháy rừng Đỏ)' },
+                ].map((f) => (
+                  <button
+                    key={f.t}
+                    onClick={() =>
+                      setIotData(
+                        { ...iotData, tk293: { ...iotData.tk293, temperature: f.t, smokeCo: f.s } },
+                        { broadcast: true }
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      Math.abs(iotData.tk293.temperature - f.t) < 0.8
+                        ? 'bg-orange-500 text-slate-950 font-bold'
+                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 flex-1 min-w-[230px]">
+                <span className="text-xs text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+                  <Waves className="w-4 h-4 text-cyan-400" />
+                  Mực nước 3D:
+                </span>
+                <input
+                  type="range"
+                  min={205.4}
+                  max={219.8}
+                  step={0.01}
+                  value={iotData.hoThuong.elevation}
+                  onChange={(e) => updateHoThuongElevation(parseFloat(e.target.value))}
+                  className="w-full accent-cyan-400 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-cyan-300 w-16 text-right">
+                  {iotData.hoThuong.elevation.toFixed(2)}m
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { z: 216.3, label: '216.30m (An toàn)' },
+                  { z: 217.54, label: '217.54m (BĐ I)' },
+                  { z: 217.85, label: '217.85m (BĐ III)' },
+                  { z: 218.62, label: '218.62m (P=1%)' },
+                ].map((m) => (
+                  <button
+                    key={m.z}
+                    onClick={() => updateHoThuongElevation(m.z)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                      Math.abs(iotData.hoThuong.elevation - m.z) < 0.03
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                <button
+                  onClick={() => applyMikeFloodScenario('KB2_1')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                    scenarioId === 'KB2_1'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-red-950/70 text-red-300 border border-red-500/40 hover:bg-red-900/70'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  KB2.1 Vỡ đập
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
