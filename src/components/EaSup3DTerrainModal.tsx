@@ -189,6 +189,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   });
   const [firstAidLesson, setFirstAidLesson] = useState<{ title: string; steps: string } | null>(null);
   const [actionToast, setActionToast] = useState<string>('');
+  const [showBackpack, setShowBackpack] = useState<boolean>(false);
+  const [equippedTool, setEquippedTool] = useState<'NONE' | 'AXE' | 'ROD'>('NONE');
+  const [envMode, setEnvMode] = useState<'DISASTER_MANUAL' | 'NATURE_RANDOM'>('DISASTER_MANUAL');
+  const [natureEventLabel, setNatureEventLabel] = useState<string>('Trời quang bình thường');
+  const equippedToolRef = useRef<'NONE' | 'AXE' | 'ROD'>('NONE');
+  equippedToolRef.current = equippedTool;
 
   const keysPressedRef = useRef<Record<string, boolean>>({});
   const playerStateRef = useRef({
@@ -217,6 +223,40 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setActionToast(msg);
     setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
   };
+
+  // Chế độ Tự Nhiên: Thiên tai ngẫu nhiên buộc người chơi chạy vào Nơi Trú Ẩn
+  useEffect(() => {
+    if (!isOpen || envMode !== 'NATURE_RANDOM') return;
+    const triggerRandomNature = () => {
+      const roll = Math.random();
+      if (roll < 0.34) {
+        updateHoThuongElevation(216.3);
+        setIotData(
+          { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
+          { broadcast: false }
+        );
+        setNatureEventLabel('🌤️ Trời quang tạnh ráo — An toàn di chuyển');
+      } else if (roll < 0.68) {
+        const z = roll < 0.52 ? 217.54 : 217.85;
+        updateHoThuongElevation(z);
+        setNatureEventLabel(
+          z >= 217.85
+            ? '🌊 LŨ QUÉT BĐ III NGẪU NHIÊN! CHẠY VÀO NHÀ TRÚ ẨN!'
+            : '🌧️ MƯA LỚN NƯỚC DÂNG BĐ I! TÌM NƠI TRÚ ẨN!'
+        );
+      } else {
+        setIotData(
+          { ...iotData, tk293: { ...iotData.tk293, temperature: 47.5, smokeCo: 68 } },
+          { broadcast: false }
+        );
+        setNatureEventLabel('🔥 CHÁY RỪNG NGẪU NHIÊN TK-293! VÀO NHÀ TRÚ ẨN!');
+      }
+    };
+    triggerRandomNature();
+    const timer = setInterval(triggerRandomNature, 12000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, envMode]);
 
   const resetSurvivalGame = () => {
     playerStateRef.current = {
@@ -1817,8 +1857,14 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         ps.nearWater = nearWater;
         ps.inSafe = inSafeZone;
 
-        axeGroup.visible = ps.axeTimer > 0 || (nearTree && !isSwimming);
-        rodGroup.visible = ps.fishTimer > 0 || (nearWater && !nearTree && ps.axeTimer <= 0);
+        axeGroup.visible =
+          equippedToolRef.current === 'AXE' ||
+          ps.axeTimer > 0 ||
+          (equippedToolRef.current === 'NONE' && nearTree && !isSwimming);
+        rodGroup.visible =
+          equippedToolRef.current === 'ROD' ||
+          ps.fishTimer > 0 ||
+          (equippedToolRef.current === 'NONE' && nearWater && !nearTree && ps.axeTimer <= 0);
         fishPackBadge.visible = ps.fishCount > 0;
 
         // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu trú ẩn (Mất năng lượng nếu có thiên tai mà chưa vào nơi trú ẩn!)
@@ -1889,9 +1935,15 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           }
         });
 
-        if (ps.hp <= 0) {
-          ps.dead = true;
-          setGameOver(true);
+        if (ps.hp <= 0 || ps.energy <= 0) {
+          // Hết năng lượng hoặc máu -> Tự động hồi sinh tại Nhà Trú Ẩn An Toàn!
+          ps.x = -12.2;
+          ps.z = 11.2;
+          ps.hp = 100;
+          ps.energy = 100;
+          ps.dead = false;
+          setGameOver(false);
+          showToastMsg('💫 Hết năng lượng/máu! Nhân vật đã hồi sinh tại Nhà Trú Ẩn!');
         }
         setHp(Math.round(ps.hp));
         setEnergy(Math.round(ps.energy));
@@ -2303,8 +2355,18 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                   </div>
                 )}
 
-                {/* Nút Hành động Sinh Tồn theo vị trí */}
+                {/* Nút Balo & Hành động Sinh Tồn theo vị trí */}
                 <div className="flex flex-wrap gap-1 pt-1">
+                  <button
+                    onClick={() => setShowBackpack((b) => !b)}
+                    className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer border ${
+                      showBackpack
+                        ? 'bg-amber-400 text-slate-950 border-amber-200'
+                        : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-500/40'
+                    }`}
+                  >
+                    🎒 Balo ({equippedTool === 'AXE' ? 'Rìu' : equippedTool === 'ROD' ? 'Cần câu' : 'Tay không'})
+                  </button>
                   {nearAction.tree && (
                     <button
                       onClick={handleChopTree}
@@ -2338,6 +2400,40 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                     </button>
                   )}
                 </div>
+
+                {/* Ngăn Balo khi bấm vào nút Balo */}
+                {showBackpack && (
+                  <div className="mt-1.5 p-2 rounded-lg bg-slate-900/95 border border-amber-400/50 space-y-1.5 text-[10px]">
+                    <div className="font-bold text-amber-300 flex justify-between">
+                      <span>🎒 BALO SINH TỒN</span>
+                      <button onClick={() => setShowBackpack(false)} className="text-slate-400 hover:text-white cursor-pointer">Đóng</button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        onClick={() => setEquippedTool('NONE')}
+                        className={`px-1.5 py-0.5 rounded cursor-pointer ${equippedTool === 'NONE' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300'}`}
+                      >
+                        ✋ Tay không
+                      </button>
+                      <button
+                        onClick={() => setEquippedTool('AXE')}
+                        className={`px-1.5 py-0.5 rounded cursor-pointer ${equippedTool === 'AXE' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300'}`}
+                      >
+                        🪓 Cầm Rìu
+                      </button>
+                      <button
+                        onClick={() => setEquippedTool('ROD')}
+                        className={`px-1.5 py-0.5 rounded cursor-pointer ${equippedTool === 'ROD' ? 'bg-sky-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300'}`}
+                      >
+                        🎣 Cầm Cần câu
+                      </button>
+                    </div>
+                    <div className="text-slate-200 flex justify-between pt-0.5 border-t border-slate-800">
+                      <span>🐟 Cá trong balo: <strong>{fishCount}</strong></span>
+                      <span>🪵 Gỗ: <strong>{woodCount}</strong></span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {actionToast && (
@@ -2434,9 +2530,39 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           )}
         </div>
 
-        {/* Thanh điều khiển mô phỏng đồng bộ TelemetryStore */}
+        {/* Thanh điều khiển: 2 Nút Chế độ (Thiên Tai Điều Chỉnh vs Tự Nhiên Ngẫu Nhiên) */}
         <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          {activePreset === 'FOREST' ? (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => setEnvMode('DISASTER_MANUAL')}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                envMode === 'DISASTER_MANUAL'
+                  ? 'bg-rose-600 text-white shadow-md'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              🌋 Thiên Tai (Điều chỉnh)
+            </button>
+            <button
+              onClick={() => setEnvMode('NATURE_RANDOM')}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                envMode === 'NATURE_RANDOM'
+                  ? 'bg-emerald-500 text-slate-950 shadow-md'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              🌿 Tự Nhiên (Ngẫu nhiên)
+            </button>
+          </div>
+
+          {envMode === 'NATURE_RANDOM' ? (
+            <div className="flex-1 flex items-center justify-between gap-2 bg-slate-950/70 border border-emerald-500/35 rounded-lg px-3 py-1.5 text-xs">
+              <span className="text-emerald-300 font-bold">{natureEventLabel}</span>
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                Tự động biến đổi mỗi 12 giây • Chạy vào Nhà Trú Ẩn khi có thiên tai!
+              </span>
+            </div>
+          ) : activePreset === 'FOREST' ? (
             <>
               <div className="flex items-center gap-3 flex-1 min-w-[230px]">
                 <span className="text-xs text-orange-300 whitespace-nowrap flex items-center gap-1.5 font-semibold">
