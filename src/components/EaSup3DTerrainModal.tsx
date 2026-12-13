@@ -168,16 +168,36 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('AUTO');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
 
-  // Trạng thái Trò chơi Khám phá 3D (Exploration Game Mode)
+  // Trạng thái Game Sinh Tồn 3D (Survival Game Mode)
   const [gameMode, setGameMode] = useState<boolean>(false);
   const [discoveredIds, setDiscoveredIds] = useState<string[]>([]);
   const [activeDiscovery, setActiveDiscovery] = useState<GameCheckpoint | null>(null);
+  const [hp, setHp] = useState<number>(100);
+  const [energy, setEnergy] = useState<number>(100);
+  const [score, setScore] = useState<number>(0);
+  const [survivalSec, setSurvivalSec] = useState<number>(0);
+  const [hazardMsg, setHazardMsg] = useState<string>('');
+  const [gameOver, setGameOver] = useState<boolean>(false);
+
   const keysPressedRef = useRef<Record<string, boolean>>({});
-  const playerStateRef = useRef({ x: -0.5, z: 2.8, yaw: 0 });
+  const playerStateRef = useRef({ x: -0.5, z: 2.8, yaw: 0, hp: 100, energy: 100, score: 0, time: 0, dead: false });
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
   const discoveredRef = useRef<string[]>(discoveredIds);
   discoveredRef.current = discoveredIds;
+
+  const resetSurvivalGame = () => {
+    playerStateRef.current = { x: -0.5, z: 2.8, yaw: 0, hp: 100, energy: 100, score: 0, time: 0, dead: false };
+    discoveredRef.current = [];
+    setDiscoveredIds([]);
+    setActiveDiscovery(null);
+    setHp(100);
+    setEnergy(100);
+    setScore(0);
+    setSurvivalSec(0);
+    setHazardMsg('');
+    setGameOver(false);
+  };
 
   const simStateRef = useRef({
     hoThuongZ: iotData.hoThuong.elevation,
@@ -317,7 +337,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     controls.maxPolarAngle = Math.PI * 0.465;
     controls.minPolarAngle = 0.16;
     controls.minDistance = 7.0;
-    controls.maxDistance = 42;
+    controls.maxDistance = 58;
     controls.update();
 
     const cancelFly = () => {
@@ -325,10 +345,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     };
     controls.addEventListener('start', cancelFly);
 
-    // Keyboard listeners cho Game Khám phá 3D (WASD / Mũi tên)
+    // Keyboard listeners cho Game Sinh Tồn 3D (WASD / Mũi tên + Shift tăng tốc)
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      if (['w', 'a', 's', 'd', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         keysPressedRef.current[k] = true;
       }
     };
@@ -413,9 +433,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     lightningLight.position.set(-3, 14, -2);
     scene.add(lightningLight);
 
-    // 4. Địa hình 3D độ phân giải cao (150x150) + Thành cắt địa tầng
-    const TERRAIN_SIZE = 22;
-    const SEG = 150;
+    // 4. Địa hình 3D mở rộng (34x34, 160x160) + Thành cắt địa tầng
+    const TERRAIN_SIZE = 34;
+    const SEG = 160;
     const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
     terrainGeo.rotateX(-Math.PI / 2);
 
@@ -600,18 +620,18 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         `,
       });
 
-    const upperWaterGeo = new THREE.PlaneGeometry(8.2, 9.6, 48, 48);
+    const upperWaterGeo = new THREE.PlaneGeometry(14.2, 16.5, 48, 48);
     upperWaterGeo.rotateX(-Math.PI / 2);
     const upperWaterMat = createWaterMaterial();
     const upperWaterMesh = new THREE.Mesh(upperWaterGeo, upperWaterMat);
-    upperWaterMesh.position.set(6.9, 0.45, 0.9);
+    upperWaterMesh.position.set(9.8, 0.45, 0.9);
     scene.add(upperWaterMesh);
 
-    const lowerWaterGeo = new THREE.PlaneGeometry(13.2, 16.5, 64, 64);
+    const lowerWaterGeo = new THREE.PlaneGeometry(19.5, 25.0, 64, 64);
     lowerWaterGeo.rotateX(-Math.PI / 2);
     const lowerWaterMat = createWaterMaterial();
     const lowerWaterMesh = new THREE.Mesh(lowerWaterGeo, lowerWaterMat);
-    lowerWaterMesh.position.set(-4.3, 0.12, -2.6);
+    lowerWaterMesh.position.set(-7.4, 0.12, -3.6);
     scene.add(lowerWaterMesh);
 
     // 6. Đập chính Ea Súp Thượng & 3 Cửa van nâng hạ
@@ -739,8 +759,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     });
     scene.add(new THREE.Points(sprayGeo, sprayMat));
 
-    // 8. Rừng khộp TK-293 (340 cây 3D đung đưa theo gió)
-    const TREE_COUNT = 340;
+    // 8. Rừng khộp TK-293 mở rộng (480 cây 3D đung đưa theo gió)
+    const TREE_COUNT = 480;
     const trunkGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.34, 6);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.9 });
     const crownGeo = new THREE.ConeGeometry(0.24, 0.62, 7);
@@ -762,11 +782,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     };
 
     while (placed < TREE_COUNT) {
-      const tx = -9.8 + rand() * 19.6;
-      const tz = -9.8 + rand() * 19.6;
+      const tx = -15.5 + rand() * 31.0;
+      const tz = -15.5 + rand() * 31.0;
       const ty = sampleTerrainHeight(tx, tz);
-      const inForestHill = tz > 3.6 && tx > -8.5 && tx < 5.5 && ty > 0.72;
-      const inNorthRidge = tz < -5.8 && tx > 0.5 && ty > 0.85;
+      const inForestHill = tz > 3.4 && tx > -14.5 && tx < 9.5 && ty > 0.68;
+      const inNorthRidge = tz < -5.5 && tx > -2.0 && ty > 0.78;
       if (inForestHill || inNorthRidge) {
         const sc = 0.78 + rand() * 0.65;
         treeBases.push({ x: tx, y: ty, z: tz, scale: sc, phase: rand() * Math.PI * 2 });
@@ -1166,6 +1186,48 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       checkpointMeshes.push({ id: cp.id, crystal, ring, pillar, cp });
     });
 
+    // 8 Hòm Tiếp Tế Sinh Tồn (Medkit +HP & Pin Năng Lượng +Energy/PTS) + 2 Khu Sơ Tán An Toàn
+    const supplyCoords: { x: number; z: number; kind: 'MED' | 'ENERGY' }[] = [
+      { x: 4.5, z: -4.2, kind: 'MED' },
+      { x: -4.8, z: 3.5, kind: 'ENERGY' },
+      { x: -9.5, z: -9.2, kind: 'MED' },
+      { x: 10.5, z: 7.8, kind: 'ENERGY' },
+      { x: 11.2, z: -7.5, kind: 'MED' },
+      { x: -11.5, z: 8.8, kind: 'ENERGY' },
+      { x: 1.8, z: 11.5, kind: 'MED' },
+      { x: -12.0, z: -1.5, kind: 'ENERGY' },
+    ];
+    const supplyCrates = supplyCoords.map((sc) => {
+      const sy = Math.max(0.25, sampleTerrainHeight(sc.x, sc.z));
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.45, 0.45),
+        new THREE.MeshStandardMaterial({
+          color: sc.kind === 'MED' ? 0x10b981 : 0x38bdf8,
+          emissive: sc.kind === 'MED' ? 0x10b981 : 0x0ea5e9,
+          emissiveIntensity: 1.5,
+        })
+      );
+      mesh.position.set(sc.x, sy + 0.45, sc.z);
+      scene.add(mesh);
+      return { mesh, x: sc.x, z: sc.z, kind: sc.kind, respawnAt: 0 };
+    });
+
+    const safeZones = [
+      { x: -12.2, z: 11.2 },
+      { x: 12.2, z: -11.2 },
+    ];
+    const safeZoneMeshes = safeZones.map((sz) => {
+      const sy = Math.max(0.4, sampleTerrainHeight(sz.x, sz.z));
+      const dome = new THREE.Mesh(
+        new THREE.RingGeometry(1.1, 1.35, 32),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      dome.rotation.x = -Math.PI / 2;
+      dome.position.set(sz.x, sy + 0.14, sz.z);
+      scene.add(dome);
+      return { dome, x: sz.x, z: sz.z };
+    });
+
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth || 1000;
@@ -1441,9 +1503,16 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       }
 
       // Render qua EffectComposer (UnrealBloom)
-      // Cập nhật Nhân vật & Camera Chế độ Game Khám phá 3D
+      // Cập nhật Nhân vật & Cơ chế Game Sinh Tồn 3D
       const inGame = gameModeRef.current;
       playerGroup.visible = inGame;
+      supplyCrates.forEach((sc) => {
+        sc.mesh.visible = inGame && t >= sc.respawnAt;
+        sc.mesh.rotation.y = t * 1.8;
+      });
+      safeZoneMeshes.forEach((sz) => {
+        sz.dome.visible = inGame;
+      });
       checkpointMeshes.forEach((cm) => {
         cm.crystal.visible = inGame;
         cm.ring.visible = inGame;
@@ -1458,7 +1527,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         cm.crystal.position.y = Math.max(0.25, sampleTerrainHeight(cm.cp.x, cm.cp.z)) + 0.9 + Math.sin(t * 3) * 0.12;
       });
 
-      if (inGame) {
+      if (inGame && !playerStateRef.current.dead) {
         const keys = keysPressedRef.current;
         let moveF = 0;
         let turn = 0;
@@ -1468,10 +1537,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         if (keys['d'] || keys['arrowright']) turn -= 1;
 
         const ps = playerStateRef.current;
-        ps.yaw += turn * dt * 2.4;
-        const speed = 4.6;
-        ps.x = Math.max(-9.8, Math.min(9.8, ps.x + Math.sin(ps.yaw) * moveF * speed * dt));
-        ps.z = Math.max(-9.8, Math.min(9.8, ps.z + Math.cos(ps.yaw) * moveF * speed * dt));
+        const boost = keys['shift'] && ps.energy > 5 && moveF !== 0;
+        ps.yaw += turn * dt * 2.5;
+        const speed = boost ? 8.2 : 5.2;
+        ps.x = Math.max(-16.0, Math.min(16.0, ps.x + Math.sin(ps.yaw) * moveF * speed * dt));
+        ps.z = Math.max(-16.0, Math.min(16.0, ps.z + Math.cos(ps.yaw) * moveF * speed * dt));
 
         const groundY = sampleTerrainHeight(ps.x, ps.z);
         const waterLevel = ps.x > 2.55 ? upperY : lowerY;
@@ -1479,9 +1549,42 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         playerGroup.position.set(ps.x, py, ps.z);
         playerGroup.rotation.y = ps.yaw;
 
+        // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu sơ tán, Hòm tiếp tế
+        ps.time += dt;
+        if (boost) ps.energy = Math.max(0, ps.energy - dt * 18);
+        else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.5);
+        else ps.energy = Math.min(100, ps.energy + dt * 7);
+
+        let warn = '';
+        const inDeepFlood = waterLevel > groundY + 0.36;
+        const nearFire = fireRisk && Math.hypot(ps.x + 1.9, ps.z - 7.4) < 2.6;
+        const inSafeZone = safeZones.some((sz) => Math.hypot(ps.x - sz.x, ps.z - sz.z) < 1.6);
+
+        if (nearFire) {
+          ps.hp = Math.max(0, ps.hp - dt * 15);
+          warn = '🔥 VÙNG CHÁY RỪNG NGUY HIỂM! RỜI KHỎI NGAY!';
+        } else if (inDeepFlood) {
+          ps.hp = Math.max(0, ps.hp - dt * 8);
+          warn = '🌊 NƯỚC LŨ SÂU! DI CHUYỂN LÊN ĐỒI CAO!';
+        } else if (inSafeZone) {
+          ps.hp = Math.min(100, ps.hp + dt * 12);
+          ps.energy = Math.min(100, ps.energy + dt * 16);
+          warn = '🛡️ KHU SƠ TÁN AN TOÀN (+Hồi Máu & Năng lượng)';
+        }
+
+        // Nhặt Hòm Tiếp Tế
+        supplyCrates.forEach((sc) => {
+          if (t >= sc.respawnAt && Math.hypot(ps.x - sc.x, ps.z - sc.z) < 1.15) {
+            sc.respawnAt = t + 10;
+            if (sc.kind === 'MED') ps.hp = Math.min(100, ps.hp + 30);
+            else ps.energy = Math.min(100, ps.energy + 35);
+            ps.score += 150;
+          }
+        });
+
         // Camera góc nhìn thứ 3 bám theo nhân vật
-        const camBack = 5.4;
-        const camHeight = 3.6;
+        const camBack = 5.8;
+        const camHeight = 3.9;
         const targetCamPos = new THREE.Vector3(
           ps.x - Math.sin(ps.yaw) * camBack,
           py + camHeight,
@@ -1494,12 +1597,24 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         // Kiểm tra chạm Checkpoint
         checkpointMeshes.forEach((cm) => {
           const dist = Math.hypot(ps.x - cm.cp.x, ps.z - cm.cp.z);
-          if (dist < 1.35 && !discoveredRef.current.includes(cm.id)) {
+          if (dist < 1.45 && !discoveredRef.current.includes(cm.id)) {
             discoveredRef.current = [...discoveredRef.current, cm.id];
+            ps.score += 200;
             setDiscoveredIds(discoveredRef.current);
             setActiveDiscovery(cm.cp);
           }
         });
+
+        if (ps.hp <= 0) {
+          ps.dead = true;
+          setGameOver(true);
+        }
+        // Đồng bộ UI mỗi ~100ms (dùng floor)
+        setHp(Math.round(ps.hp));
+        setEnergy(Math.round(ps.energy));
+        setScore(ps.score);
+        setSurvivalSec(Math.floor(ps.time));
+        setHazardMsg(warn);
       }
 
       composer.render();
@@ -1638,7 +1753,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               }`}
             >
               <Gamepad2 className="w-4 h-4" />
-              <span>{gameMode ? 'Đang chơi Khám phá 3D' : 'Chơi Khám phá 3D'}</span>
+              <span>{gameMode ? 'Đang chơi Sinh Tồn 3D' : 'Chơi Sinh Tồn 3D'}</span>
             </button>
 
             {/* Thời gian trong ngày */}
@@ -1875,29 +1990,49 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           {/* GAME HUD: Tiến độ Khám phá, Thẻ Kiến thức & D-Pad cảm ứng */}
           {gameMode && (
             <>
-              <div className="absolute top-14 left-3 bg-slate-950/88 border border-emerald-400/50 rounded-xl px-3 py-2 text-[11px] text-white space-y-1 z-20 backdrop-blur-md">
-                <div className="font-bold text-emerald-300 flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                  NHIỆM VỤ KHÁM PHÁ: {discoveredIds.length} / {EXPLORATION_CHECKPOINTS.length} TRẠM
+              <div className="absolute top-14 left-3 bg-slate-950/88 border border-emerald-400/50 rounded-xl px-3 py-2.5 text-[11px] text-white space-y-1.5 z-20 backdrop-blur-md w-60">
+                <div className="font-bold text-emerald-300 flex items-center justify-between">
+                  <span className="flex items-center gap-1"><Trophy className="w-3.5 h-3.5 text-amber-400" /> SINH TỒN EA SÚP</span>
+                  <span className="font-mono text-amber-300">{survivalSec}s · {score}đ</span>
                 </div>
-                <div className="text-amber-300 font-mono font-bold">
-                  Điểm tuần tra: {discoveredIds.length * 200} PTS
+                <div>
+                  <div className="flex justify-between text-[10px]"><span>❤️ An toàn (HP)</span><span>{hp}%</span></div>
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div className={`h-full ${hp < 35 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${hp}%` }} />
+                  </div>
                 </div>
-                {discoveredIds.length === EXPLORATION_CHECKPOINTS.length && (
-                  <div className="text-[10px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 rounded px-2 py-1 flex items-center justify-between gap-2">
-                    <span>🏆 Hoàn thành xuất sắc!</span>
-                    <button
-                      onClick={() => {
-                        setDiscoveredIds([]);
-                        setActiveDiscovery(null);
-                      }}
-                      className="underline font-bold cursor-pointer"
-                    >
-                      Chơi lại
-                    </button>
+                <div>
+                  <div className="flex justify-between text-[10px]"><span>⚡ Năng lượng (Shift tăng tốc)</span><span>{energy}%</span></div>
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div className="h-full bg-cyan-400" style={{ width: `${energy}%` }} />
+                  </div>
+                </div>
+                <div className="text-[10px] text-slate-300">
+                  Trạm: <strong>{discoveredIds.length}/{EXPLORATION_CHECKPOINTS.length}</strong> • Hòm tiếp tế: Xanh lá/Cyan
+                </div>
+                {hazardMsg && (
+                  <div className="text-[10px] font-bold px-2 py-1 rounded bg-slate-900 border border-amber-400/40 text-amber-300">
+                    {hazardMsg}
                   </div>
                 )}
               </div>
+
+              {gameOver && (
+                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-30 flex items-center justify-center p-4">
+                  <div className="bg-slate-900 border-2 border-rose-500 rounded-2xl p-5 max-w-sm w-full text-center space-y-3 text-white">
+                    <div className="text-lg font-black text-rose-400">XE TUẦN TRA BỊ HƯ HẠI!</div>
+                    <div className="text-xs text-slate-300">
+                      Thời gian sống sót: <strong className="text-white">{survivalSec}s</strong> • Điểm: <strong className="text-amber-300">{score} PTS</strong>
+                    </div>
+                    <button
+                      onClick={resetSurvivalGame}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+                    >
+                      Chơi lại Sinh Tồn 3D
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {activeDiscovery && (
                 <div className="absolute bottom-12 left-1/2 -translate-x-1/2 bg-slate-950/92 border border-cyan-400/60 rounded-xl px-4 py-2.5 max-w-md w-[90%] text-xs text-white shadow-2xl z-20 backdrop-blur-md">
