@@ -213,6 +213,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     fishTimer: 0,
     fishCount: 0,
     woodCount: 0,
+    chopRequested: false,
   });
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
@@ -275,6 +276,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       fishTimer: 0,
       fishCount: 0,
       woodCount: 0,
+      chopRequested: false,
     };
     discoveredRef.current = [];
     setDiscoveredIds([]);
@@ -294,6 +296,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const handleChopTree = () => {
     if (!playerStateRef.current.nearTree) return;
     playerStateRef.current.axeTimer = 0.65;
+    playerStateRef.current.chopRequested = true;
     const nextWood = playerStateRef.current.woodCount + 1;
     playerStateRef.current.woodCount = nextWood;
     setWoodCount(nextWood);
@@ -938,7 +941,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     crownsInst.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
-    const treeBases: { x: number; y: number; z: number; scale: number; phase: number }[] = [];
+    const treeBases: { x: number; y: number; z: number; scale: number; phase: number; fallProgress: number }[] = [];
     let placed = 0;
     let seed = 1337;
     const rand = () => {
@@ -954,7 +957,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       const inNorthRidge = tz < -5.5 && tx > -2.0 && ty > 0.78;
       if (inForestHill || inNorthRidge) {
         const sc = 0.78 + rand() * 0.65;
-        treeBases.push({ x: tx, y: ty, z: tz, scale: sc, phase: rand() * Math.PI * 2 });
+        treeBases.push({ x: tx, y: ty, z: tz, scale: sc, phase: rand() * Math.PI * 2, fallProgress: 0 });
         dummy.position.set(tx, ty + 0.16 * sc, tz);
         dummy.scale.setScalar(sc);
         dummy.rotation.set(0, rand() * Math.PI * 2, 0);
@@ -1385,6 +1388,24 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     playerGroup.add(pBeacon);
     scene.add(playerGroup);
 
+    // Cá 3D bay vọt lên không trung khi câu cá thành công
+    const fishJumpGroup = new THREE.Group();
+    const fishBody = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.45, roughness: 0.25 })
+    );
+    fishBody.scale.set(0.75, 0.9, 1.9);
+    fishJumpGroup.add(fishBody);
+    const fishTail = new THREE.Mesh(
+      new THREE.ConeGeometry(0.09, 0.16, 4),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 })
+    );
+    fishTail.rotation.x = Math.PI / 2;
+    fishTail.position.z = -0.22;
+    fishJumpGroup.add(fishTail);
+    fishJumpGroup.visible = false;
+    scene.add(fishJumpGroup);
+
     const checkpointMeshes: {
       id: string;
       crystal: THREE.Mesh;
@@ -1654,16 +1675,53 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       }
       sprayAttr.needsUpdate = true;
 
-      // Cây rừng TK-293 đung đưa nhẹ theo gió
-      for (let i = 0; i < treeBases.length; i += 2) {
-        const tb = treeBases[i];
-        const sway = Math.sin(t * 1.8 + tb.phase) * 0.055;
-        dummy.position.set(tb.x, tb.y + 0.52 * tb.scale, tb.z);
-        dummy.scale.setScalar(tb.scale);
-        dummy.rotation.set(sway, tb.phase, sway * 0.7);
-        dummy.updateMatrix();
-        crownsInst.setMatrixAt(i, dummy.matrix);
+      // Cây rừng TK-293 đung đưa nhẹ theo gió & ngả xuống đất khi bị chặt
+      if (playerStateRef.current.chopRequested) {
+        playerStateRef.current.chopRequested = false;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < treeBases.length; i++) {
+          if (treeBases[i].fallProgress > 0) continue;
+          const d = Math.hypot(playerStateRef.current.x - treeBases[i].x, playerStateRef.current.z - treeBases[i].z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) treeBases[bestIdx].fallProgress = 0.01;
       }
+
+      let trunksDirty = false;
+      for (let i = 0; i < treeBases.length; i++) {
+        const tb = treeBases[i];
+        if (tb.fallProgress > 0) {
+          if (tb.fallProgress < 1) {
+            tb.fallProgress = Math.min(1, tb.fallProgress + dt * 1.45);
+          }
+          const ang = tb.fallProgress * (Math.PI / 2);
+          const trunkH = 0.16 * tb.scale;
+          dummy.position.set(tb.x + Math.sin(ang) * trunkH, tb.y + Math.cos(ang) * trunkH, tb.z);
+          dummy.scale.setScalar(tb.scale);
+          dummy.rotation.set(0, 0, -ang);
+          dummy.updateMatrix();
+          trunksInst.setMatrixAt(i, dummy.matrix);
+
+          const crownH = 0.52 * tb.scale;
+          dummy.position.set(tb.x + Math.sin(ang) * crownH, tb.y + Math.cos(ang) * crownH, tb.z);
+          dummy.rotation.set(0, tb.phase, -ang);
+          dummy.updateMatrix();
+          crownsInst.setMatrixAt(i, dummy.matrix);
+          trunksDirty = true;
+        } else if (i % 2 === 0) {
+          const sway = Math.sin(t * 1.8 + tb.phase) * 0.055;
+          dummy.position.set(tb.x, tb.y + 0.52 * tb.scale, tb.z);
+          dummy.scale.setScalar(tb.scale);
+          dummy.rotation.set(sway, tb.phase, sway * 0.7);
+          dummy.updateMatrix();
+          crownsInst.setMatrixAt(i, dummy.matrix);
+        }
+      }
+      if (trunksDirty) trunksInst.instanceMatrix.needsUpdate = true;
       crownsInst.instanceMatrix.needsUpdate = true;
 
       // Nhà hạ du & xe cộ qua cầu
@@ -1823,9 +1881,21 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         playerGroup.position.set(ps.x, py, ps.z);
         playerGroup.rotation.y = ps.yaw;
 
-        // Hoạt ảnh Đi bộ vs Bơi lội + Vung Rìu 3D / Quăng Cần Câu 3D
+        // Hoạt ảnh Đi bộ vs Bơi lội + Vung Rìu 3D / Quăng Cần Câu 3D + Cá 3D bay lên
         if (ps.axeTimer > 0) ps.axeTimer = Math.max(0, ps.axeTimer - dt);
-        if (ps.fishTimer > 0) ps.fishTimer = Math.max(0, ps.fishTimer - dt);
+        if (ps.fishTimer > 0) {
+          ps.fishTimer = Math.max(0, ps.fishTimer - dt);
+          const p = 1 - ps.fishTimer / 1.1;
+          const distAhead = (1 - p) * 1.35 - p * 0.15;
+          const fx = ps.x + Math.sin(ps.yaw) * distAhead;
+          const fz = ps.z + Math.cos(ps.yaw) * distAhead;
+          const fy = py + 0.15 + Math.sin(p * Math.PI) * 1.65;
+          fishJumpGroup.visible = ps.fishTimer > 0;
+          fishJumpGroup.position.set(fx, fy, fz);
+          fishJumpGroup.rotation.set(Math.cos(p * Math.PI) * 0.9, ps.yaw + t * 5, Math.sin(t * 18) * 0.25);
+        } else {
+          fishJumpGroup.visible = false;
+        }
 
         if (isSwimming) {
           charBody.rotation.x = 1.15;
@@ -1872,11 +1942,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         const disasterActive = isFlood || fireRisk;
         if (inSafeZone) {
           ps.hp = Math.min(100, ps.hp + dt * 12);
-          ps.energy = Math.min(100, ps.energy + dt * 18);
+          ps.energy = Math.min(100, ps.energy + dt * 4.5);
         } else {
           if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 16 : 4.5));
           else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.0);
-          else if (!disasterActive) ps.energy = Math.min(100, ps.energy + dt * 6);
+          else if (!disasterActive) ps.energy = Math.min(100, ps.energy + dt * 1.8);
 
           if (disasterActive) {
             ps.energy = Math.max(0, ps.energy - dt * 6.5);
