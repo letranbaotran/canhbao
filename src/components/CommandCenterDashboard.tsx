@@ -1222,10 +1222,12 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           )}
         </div>
-
-        {/* EASUP RESEARCH – ADVANCED AI INTELLIGENCE SYSTEM (3 Modules: Wildfire AI, Flood AI, AI Research Lab) */}
-        <EasupResearchSuite />
       </main>
+
+      {/* EASUP RESEARCH – ADVANCED AI INTELLIGENCE SYSTEM (Full-Width 3 Modules) */}
+      <div className="max-w-7xl w-full mx-auto px-3 sm:px-4 pb-6">
+        <EasupResearchSuite />
+      </div>
 
       {/* MODAL NGUỒN DỮ LIỆU & KIỂM ĐỊNH KHOA HỌC */}
       {showScientificModal && (
