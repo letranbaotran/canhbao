@@ -1928,13 +1928,15 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         ps.inSafe = inSafeZone;
 
         axeGroup.visible =
-          equippedToolRef.current === 'AXE' ||
-          ps.axeTimer > 0 ||
-          (equippedToolRef.current === 'NONE' && nearTree && !isSwimming);
+          !isSwimming &&
+          (equippedToolRef.current === 'AXE' ||
+            ps.axeTimer > 0 ||
+            (equippedToolRef.current === 'NONE' && nearTree));
         rodGroup.visible =
-          equippedToolRef.current === 'ROD' ||
-          ps.fishTimer > 0 ||
-          (equippedToolRef.current === 'NONE' && nearWater && !nearTree && ps.axeTimer <= 0);
+          !isSwimming &&
+          (equippedToolRef.current === 'ROD' ||
+            ps.fishTimer > 0 ||
+            (equippedToolRef.current === 'NONE' && nearWater && !nearTree && ps.axeTimer <= 0));
         fishPackBadge.visible = ps.fishCount > 0;
 
         // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu trú ẩn (Mất năng lượng nếu có thiên tai mà chưa vào nơi trú ẩn!)
@@ -2604,7 +2606,14 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 shrink-0">
             <button
-              onClick={() => setEnvMode('DISASTER_MANUAL')}
+              onClick={() => {
+                setEnvMode('DISASTER_MANUAL');
+                updateHoThuongElevation(216.3);
+                setIotData(
+                  { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
+                  { broadcast: true }
+                );
+              }}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                 envMode === 'DISASTER_MANUAL'
                   ? 'bg-rose-600 text-white shadow-md'
@@ -2631,6 +2640,59 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
               <span className="text-[11px] text-slate-400 hidden sm:inline">
                 Tự động biến đổi mỗi 12 giây • Chạy vào Nhà Trú Ẩn khi có thiên tai!
               </span>
+            </div>
+          ) : gameMode ? (
+            <div className="flex-1 flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                <span className="text-xs text-cyan-300 whitespace-nowrap flex items-center gap-1 font-semibold">
+                  <Waves className="w-3.5 h-3.5 text-cyan-400" />
+                  Mưa & Lũ 3D:
+                </span>
+                <input
+                  type="range"
+                  min={205.4}
+                  max={219.8}
+                  step={0.01}
+                  value={iotData.hoThuong.elevation}
+                  onChange={(e) => updateHoThuongElevation(parseFloat(e.target.value))}
+                  className="w-full accent-cyan-400 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-cyan-300 w-14 text-right">
+                  {iotData.hoThuong.elevation.toFixed(2)}m
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                <span className="text-xs text-orange-300 whitespace-nowrap flex items-center gap-1 font-semibold">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  Cháy rừng 3D:
+                </span>
+                <input
+                  type="range"
+                  min={26}
+                  max={55}
+                  step={0.5}
+                  value={iotData.tk293.temperature}
+                  onChange={(e) => {
+                    const t = parseFloat(e.target.value);
+                    setIotData(
+                      {
+                        ...iotData,
+                        tk293: {
+                          ...iotData.tk293,
+                          temperature: t,
+                          smokeCo: t >= 45 ? 65 : t >= 36 ? 32 : 11,
+                        },
+                      },
+                      { broadcast: true }
+                    );
+                  }}
+                  className="w-full accent-orange-400 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-orange-300 w-12 text-right">
+                  {iotData.tk293.temperature.toFixed(1)}°C
+                </span>
+              </div>
             </div>
           ) : activePreset === 'FOREST' ? (
             <>
