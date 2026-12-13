@@ -81,9 +81,6 @@ import {
   Waves,
   Camera,
   Ruler,
-  Search,
-  Home,
-  Grid,
 } from 'lucide-react';
 import { LandMeasureFloatingCard } from './LandMeasureFloatingCard';
 
@@ -611,17 +608,6 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
   const mapWrapperRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isLandMeasureOpen, setIsLandMeasureOpen] = useState<boolean>(false);
-  const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number; zoom: number }>({
-    lat: 13.045,
-    lng: 107.905,
-    zoom: 12,
-  });
-  const [showGraticule, setShowGraticule] = useState<boolean>(false);
-  const [quickSearchQuery, setQuickSearchQuery] = useState<string>('');
-  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
-  const [isCapturingMap, setIsCapturingMap] = useState<boolean>(false);
-  const graticuleLayerRef = useRef<any>(null);
-  const searchHighlightRef = useRef<any>(null);
   const leafletMapRef = useRef<any>(null);
   const hoThuongMarkerRef = useRef<any>(null);
   const mikeFloodOverlayRef = useRef<any>(null);
@@ -1807,22 +1793,6 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
 
       // Gỡ bỏ tiền tố link Leaflet dài dòng, giữ thanh chú thích nguồn ảnh siêu gọn
       map.attributionControl.setPrefix('');
-      L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
-
-      map.on('mousemove', (ev: any) => {
-        setCursorCoords({
-          lat: ev.latlng.lat,
-          lng: ev.latlng.lng,
-          zoom: map.getZoom(),
-        });
-      });
-
-      map.on('zoomend', () => {
-        setCursorCoords((prev) => ({
-          ...prev,
-          zoom: map.getZoom(),
-        }));
-      });
 
       canvasRendererRef.current = L.canvas({ padding: 0.5, tolerance: 8 });
 
@@ -2368,123 +2338,6 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
       }
     };
   }, []);
-
-  // Lưới kinh vĩ tuyến GIS (Lat/Lng Graticule)
-  useEffect(() => {
-    const map = leafletMapRef.current;
-    if (!map || !mapLoaded) return;
-    import('leaflet').then((L) => {
-      if (graticuleLayerRef.current) {
-        map.removeLayer(graticuleLayerRef.current);
-        graticuleLayerRef.current = null;
-      }
-      if (!showGraticule) return;
-      const group = L.layerGroup();
-      for (let lat = 12.90; lat <= 13.20; lat += 0.02) {
-        L.polyline(
-          [
-            [lat, 107.75],
-            [lat, 108.05],
-          ],
-          { color: '#38bdf8', weight: 1, opacity: 0.45, dashArray: '4 4', interactive: false }
-        ).addTo(group);
-      }
-      for (let lng = 107.76; lng <= 108.04; lng += 0.02) {
-        L.polyline(
-          [
-            [12.90, lng],
-            [13.20, lng],
-          ],
-          { color: '#38bdf8', weight: 1, opacity: 0.45, dashArray: '4 4', interactive: false }
-        ).addTo(group);
-      }
-      group.addTo(map);
-      graticuleLayerRef.current = group;
-    });
-  }, [showGraticule, mapLoaded]);
-
-  // Danh sách tìm kiếm nhanh địa điểm GIS (20 thôn buôn, 4 trạm trọng điểm, hoặc tọa độ)
-  const quickSearchResults = useMemo(() => {
-    const q = quickSearchQuery.trim().toLowerCase();
-    if (!q) return [];
-    const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
-    const results: { label: string; type: string; lat: number; lng: number }[] = [];
-    if (coordMatch) {
-      const lat = parseFloat(coordMatch[1]);
-      const lng = parseFloat(coordMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        results.push({ label: `Tọa độ ${lat.toFixed(5)}, ${lng.toFixed(5)}`, type: 'GPS', lat, lng });
-      }
-    }
-    Object.values(KEY_MONITORING_TARGETS).forEach((t) => {
-      if (t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)) {
-        results.push({ label: t.name, type: 'Trạm trọng điểm', lat: t.coordinates[0], lng: t.coordinates[1] });
-      }
-    });
-    Object.values(VILLAGE_DISASTER_PROFILES).forEach((v) => {
-      if (v.name.toLowerCase().includes(q)) {
-        const custom = customVillageCoords[v.name];
-        const coords = custom || v.coordinates;
-        results.push({ label: v.name, type: 'Thôn / Buôn', lat: coords[0], lng: coords[1] });
-      }
-    });
-    return results.slice(0, 7);
-  }, [quickSearchQuery, customVillageCoords]);
-
-  const handleFlyToLocation = (lat: number, lng: number, label: string) => {
-    const map = leafletMapRef.current;
-    if (!map) return;
-    setIsSearchOpen(false);
-    setQuickSearchQuery('');
-    map.flyTo([lat, lng], 15, { duration: 1.0 });
-    import('leaflet').then((L) => {
-      if (searchHighlightRef.current) {
-        map.removeLayer(searchHighlightRef.current);
-      }
-      const marker = L.circleMarker([lat, lng], {
-        radius: 16,
-        color: '#06b6d4',
-        weight: 3,
-        fillColor: '#22d3ee',
-        fillOpacity: 0.25,
-      })
-        .bindPopup(`<b>${label}</b><br/>${lat.toFixed(5)}°N, ${lng.toFixed(5)}°E`)
-        .addTo(map)
-        .openPopup();
-      searchHighlightRef.current = marker;
-      setTimeout(() => {
-        if (searchHighlightRef.current === marker && leafletMapRef.current) {
-          leafletMapRef.current.removeLayer(marker);
-          searchHighlightRef.current = null;
-        }
-      }, 4500);
-    });
-  };
-
-  const handleResetMapCenter = () => {
-    leafletMapRef.current?.flyTo([13.045, 107.905], 12, { duration: 0.8 });
-  };
-
-  const handleCaptureMapPng = async () => {
-    if (!mapContainerRef.current || isCapturingMap) return;
-    setIsCapturingMap(true);
-    try {
-      const html2canvas = (await import('html2canvas')).default;
-      const canvas = await html2canvas(mapContainerRef.current, {
-        useCORS: true,
-        allowTaint: true,
-        scale: 2,
-      });
-      const link = document.createElement('a');
-      link.download = `ban-do-ea-sup-${Date.now()}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    } catch {
-      // ignore capture failure on tainted CORS tiles
-    } finally {
-      setIsCapturingMap(false);
-    }
-  };
 
   // Thay đổi Basemap
   const handleBasemapChange = (baseKey: keyof typeof BASEMAP_TILES) => {
@@ -4816,99 +4669,6 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
             <Layers className="w-4 h-4" />
             <span>Lớp Bản Đồ ({activeLayerCount}/{totalLayerCount})</span>
           </button>
-        </div>
-
-        {/* THANH TÌM KIẾM ĐỊA ĐIỂM NHANH (20 Thôn/Buôn, Trạm trọng điểm, Tọa độ) */}
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[495] w-[195px] sm:w-[270px]">
-          <div className="relative flex items-center bg-white/95 backdrop-blur-md rounded-lg shadow-lg border border-[#0A4393]/35 px-2 py-1">
-            <Search className="w-3.5 h-3.5 text-[#0A4393] shrink-0 mr-1.5" />
-            <input
-              type="text"
-              value={quickSearchQuery}
-              onFocus={() => setIsSearchOpen(true)}
-              onChange={(e) => {
-                setQuickSearchQuery(e.target.value);
-                setIsSearchOpen(true);
-              }}
-              placeholder="Tìm thôn, hồ, TK-293..."
-              className="w-full bg-transparent text-[11px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
-            />
-            {quickSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setQuickSearchQuery('')}
-                className="text-slate-400 hover:text-slate-600 ml-1"
-                aria-label="Xóa tìm kiếm"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-          {isSearchOpen && quickSearchResults.length > 0 && (
-            <div className="mt-1 bg-white/98 backdrop-blur-md rounded-lg shadow-xl border border-[#0A4393]/30 overflow-hidden max-h-52 overflow-y-auto">
-              {quickSearchResults.map((item, idx) => (
-                <button
-                  key={`${item.label}-${idx}`}
-                  type="button"
-                  onClick={() => handleFlyToLocation(item.lat, item.lng, item.label)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 flex items-center justify-between gap-2 border-b border-slate-100 last:border-none"
-                >
-                  <span className="text-[11px] font-semibold text-slate-800 truncate">{item.label}</span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-[#0A4393] font-medium shrink-0">
-                    {item.type}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* CỤM NÚT TIỆN ÍCH GIS BÊN PHẢI: CHỤP ẢNH MAP, LƯỚI TỌA ĐỘ, VỀ TÂM EA SÚP */}
-        <button
-          type="button"
-          onClick={handleCaptureMapPng}
-          disabled={isCapturingMap}
-          className="absolute bottom-[252px] right-[10px] z-[500] w-[34px] h-[34px] rounded-md bg-white hover:bg-[#F0F6FF] text-[#0A4393] border-2 border-[#0A4393]/40 shadow-lg flex items-center justify-center transition-all cursor-pointer"
-          title="Chụp ảnh bản đồ GIS (.png)"
-          aria-label="Chụp ảnh bản đồ"
-        >
-          {isCapturingMap ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#0A4393]" />
-          ) : (
-            <Camera className="w-4 h-4 text-[#0A4393]" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowGraticule((v) => !v)}
-          className={`absolute bottom-[212px] right-[10px] z-[500] w-[34px] h-[34px] rounded-md border-2 shadow-lg flex items-center justify-center transition-all cursor-pointer ${
-            showGraticule
-              ? 'bg-[#0A4393] text-white border-white'
-              : 'bg-white hover:bg-[#F0F6FF] text-[#0A4393] border-[#0A4393]/40'
-          }`}
-          title="Bật/tắt lưới kinh vĩ tuyến GIS"
-          aria-label="Bật/tắt lưới kinh vĩ tuyến"
-        >
-          <Grid className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleResetMapCenter}
-          className="absolute bottom-[172px] right-[10px] z-[500] w-[34px] h-[34px] rounded-md bg-white hover:bg-[#F0F6FF] text-[#0A4393] border-2 border-[#0A4393]/40 shadow-lg flex items-center justify-center transition-all cursor-pointer"
-          title="Quay về trung tâm xã Ea Súp"
-          aria-label="Quay về trung tâm xã Ea Súp"
-        >
-          <Home className="w-4 h-4 text-[#0A4393]" />
-        </button>
-
-        {/* THANH TỌA ĐỘ CON TRỎ & MỨC ZOOM THỜI GIAN THỰC */}
-        <div className="hidden sm:flex items-center gap-1.5 absolute bottom-6 right-[10px] z-[495] bg-slate-900/80 text-white backdrop-blur-sm px-2 py-0.5 rounded text-[10px] font-mono border border-white/20 pointer-events-none">
-          <span>
-            {cursorCoords.lat.toFixed(4)}°N, {cursorCoords.lng.toFixed(4)}°E
-          </span>
-          <span className="text-cyan-300 font-bold">Z{cursorCoords.zoom}</span>
         </div>
 
         {/* NÚT TOÀN MÀN HÌNH BẢN ĐỒ (NẰM NGAY TRÊN NÚT ĐỊNH VỊ GPS VÀ CỤM NÚT ZOOM) */}
