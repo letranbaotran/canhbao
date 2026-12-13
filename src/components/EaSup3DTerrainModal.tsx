@@ -191,8 +191,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [actionToast, setActionToast] = useState<string>('');
   const [showBackpack, setShowBackpack] = useState<boolean>(false);
   const [equippedTool, setEquippedTool] = useState<'NONE' | 'AXE' | 'ROD'>('NONE');
-  const [envMode, setEnvMode] = useState<'DISASTER_MANUAL' | 'NATURE_RANDOM'>('DISASTER_MANUAL');
-  const [natureEventLabel, setNatureEventLabel] = useState<string>('Trời quang bình thường');
   const [gameEnv, setGameEnv] = useState({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
   const calcGameQ = (z: number) =>
     z < 217.54
@@ -235,36 +233,6 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setActionToast(msg);
     setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
   };
-
-  // Chế độ Tự Nhiên: Chỉ chạy thiên tai ngẫu nhiên nội bộ trong Game, tuyệt đối không đẩy cảnh báo ra ngoài trang chủ
-  useEffect(() => {
-    if (!gameMode && envMode === 'NATURE_RANDOM') {
-      setEnvMode('DISASTER_MANUAL');
-    }
-    if (!isOpen || !gameMode || envMode !== 'NATURE_RANDOM') return;
-    const triggerRandomNature = () => {
-      const roll = Math.random();
-      if (roll < 0.34) {
-        setGameEnv({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
-        setNatureEventLabel('🌤️ Trời quang tạnh ráo — An toàn di chuyển');
-      } else if (roll < 0.68) {
-        const z = roll < 0.52 ? 217.54 : 217.85;
-        setGameEnv((prev) => ({ ...prev, z, q: calcGameQ(z) }));
-        setNatureEventLabel(
-          z >= 217.85
-            ? '🌊 LŨ QUÉT BĐ III NGẪU NHIÊN! CHẠY VÀO NHÀ TRÚ ẨN!'
-            : '🌧️ MƯA LỚN NƯỚC DÂNG BĐ I! TÌM NƠI TRÚ ẨN!'
-        );
-      } else {
-        setGameEnv((prev) => ({ ...prev, temp: 47.5, smoke: 68 }));
-        setNatureEventLabel('🔥 CHÁY RỪNG NGẪU NHIÊN TK-293! VÀO NHÀ TRÚ ẨN!');
-      }
-    };
-    triggerRandomNature();
-    const timer = setInterval(triggerRandomNature, 12000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, gameMode, envMode]);
 
   const resetSurvivalGame = () => {
     playerStateRef.current = {
@@ -2608,44 +2576,22 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           )}
         </div>
 
-        {/* Thanh điều khiển: 2 Nút Chế độ chỉ hiển thị trong Game Sinh Tồn 3D */}
+        {/* Thanh điều khiển thủ công */}
         <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
           {gameMode && (
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => {
-                  setEnvMode('DISASTER_MANUAL');
                   setGameEnv({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
                 }}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                  envMode === 'DISASTER_MANUAL'
-                    ? 'bg-rose-600 text-white shadow-md'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition bg-rose-600 text-white shadow-md hover:bg-rose-500"
               >
-                🌋 Thiên Tai (Điều chỉnh)
-              </button>
-              <button
-                onClick={() => setEnvMode('NATURE_RANDOM')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                  envMode === 'NATURE_RANDOM'
-                    ? 'bg-emerald-500 text-slate-950 shadow-md'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                🌿 Tự Nhiên (Ngẫu nhiên)
+                🌋 Thiên Tai (Đặt lại an toàn)
               </button>
             </div>
           )}
 
-          {gameMode && envMode === 'NATURE_RANDOM' ? (
-            <div className="flex-1 flex items-center justify-between gap-2 bg-slate-950/70 border border-emerald-500/35 rounded-lg px-3 py-1.5 text-xs">
-              <span className="text-emerald-300 font-bold">{natureEventLabel}</span>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
-                Tự động biến đổi mỗi 12 giây • Chạy vào Nhà Trú Ẩn khi có thiên tai!
-              </span>
-            </div>
-          ) : gameMode ? (
+          {gameMode ? (
             <div className="flex-1 flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                 <span className="text-xs text-cyan-300 whitespace-nowrap flex items-center gap-1 font-semibold">
