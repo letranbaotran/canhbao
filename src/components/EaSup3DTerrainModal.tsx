@@ -1943,14 +1943,14 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         if (inSafeZone) {
           ps.hp = Math.min(100, ps.hp + dt * 12);
           ps.energy = Math.min(100, ps.energy + dt * 4.5);
+        } else if (disasterActive) {
+          const extraMoveDrain = boost ? 1.5 : isSwimming ? 0.8 : 0;
+          ps.energy = Math.max(0, ps.energy - dt * (6.5 + extraMoveDrain));
         } else {
-          if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 16 : 4.5));
-          else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.0);
-          else if (!disasterActive) ps.energy = Math.min(100, ps.energy + dt * 1.8);
-
-          if (disasterActive) {
-            ps.energy = Math.max(0, ps.energy - dt * 6.5);
-          }
+          // Không có thiên tai: năng lượng tụt chậm ơi là chậm khi vận động
+          if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 0.45 : 0.25));
+          else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 0.12);
+          else ps.energy = Math.min(100, ps.energy + dt * 0.6);
         }
 
         let warn = '';
