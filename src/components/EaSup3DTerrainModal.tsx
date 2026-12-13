@@ -22,6 +22,12 @@ import {
   Sparkles,
   CloudRain,
   Camera,
+  Gamepad2,
+  Trophy,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { useTelemetryStore } from '@/services/telemetryStore';
 
@@ -41,6 +47,52 @@ interface HudLabelItem {
   subtitle: string;
   worldPos: THREE.Vector3;
 }
+
+interface GameCheckpoint {
+  id: string;
+  title: string;
+  fact: string;
+  x: number;
+  z: number;
+}
+
+const EXPLORATION_CHECKPOINTS: GameCheckpoint[] = [
+  {
+    id: 'cp_thuong',
+    title: 'Hồ Ea Súp Thượng',
+    fact: 'Công trình đại thủy nông dung tích 146.9 triệu m³, điều tiết nước tưới và cắt lũ cho toàn xã Ea Súp.',
+    x: 6.9,
+    z: 1.2,
+  },
+  {
+    id: 'cp_dap',
+    title: 'Đập Chính 3 Cửa Tràn',
+    fact: 'Hệ thống 3 cửa van cung vận hành theo QĐ 1694/QĐ-UBND, tự động mở 0–3 cửa theo lưu lượng xả Q.',
+    x: 2.55,
+    z: 0.4,
+  },
+  {
+    id: 'cp_ha',
+    title: 'Hồ Ea Súp Hạ (Cấm Lồng Bè)',
+    fact: 'Vùng bảo vệ nghiêm ngặt nguồn nước thô sinh hoạt — Quy tắc bất biến: Tuyệt đối cấm nuôi thủy sản lồng bè.',
+    x: -1.5,
+    z: -1.8,
+  },
+  {
+    id: 'cp_tk293',
+    title: 'Rừng Khộp Tiểu Khu 293',
+    fact: 'Vùng rừng khộp trọng điểm dễ cháy mùa khô, giám sát liên tục bởi cảm biến IoT & vệ tinh NASA FIRMS 375m.',
+    x: -1.9,
+    z: 7.4,
+  },
+  {
+    id: 'cp_hadu',
+    title: 'Vùng Hạ Du 9 Thôn & QL14C',
+    fact: 'Gồm Thôn Đoàn Kết, Thôn 5–11 và Bình Lợi, được bảo vệ bằng kịch bản cảnh báo thủy lực 2D MIKE FLOOD.',
+    x: -6.2,
+    z: -4.8,
+  },
+];
 
 // Hàm tính cao độ địa hình chuẩn hóa Ea Súp (khớp hướng Đông-Nam -> Tây-Bắc)
 function sampleTerrainHeight(x: number, z: number): number {
@@ -115,6 +167,17 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('DAY');
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('AUTO');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
+
+  // Trạng thái Trò chơi Khám phá 3D (Exploration Game Mode)
+  const [gameMode, setGameMode] = useState<boolean>(false);
+  const [discoveredIds, setDiscoveredIds] = useState<string[]>([]);
+  const [activeDiscovery, setActiveDiscovery] = useState<GameCheckpoint | null>(null);
+  const keysPressedRef = useRef<Record<string, boolean>>({});
+  const playerStateRef = useRef({ x: -0.5, z: 2.8, yaw: 0 });
+  const gameModeRef = useRef(gameMode);
+  gameModeRef.current = gameMode;
+  const discoveredRef = useRef<string[]>(discoveredIds);
+  discoveredRef.current = discoveredIds;
 
   const simStateRef = useRef({
     hoThuongZ: iotData.hoThuong.elevation,
@@ -261,6 +324,19 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       cameraFlyRef.current.active = false;
     };
     controls.addEventListener('start', cancelFly);
+
+    // Keyboard listeners cho Game Khám phá 3D (WASD / Mũi tên)
+    const onKeyDown = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        keysPressedRef.current[k] = true;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysPressedRef.current[e.key.toLowerCase()] = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
 
     // 2. Bầu trời Sky Dome Shader
     const skyUniforms = {
@@ -1020,6 +1096,76 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const rainLines = new THREE.LineSegments(rainGeo, rainMat);
     scene.add(rainLines);
 
+    // =========================================================
+    // GAME KHÁM PHÁ 3D: NHÂN VẬT TUẦN TRA & 5 CHECKPOINT NHIỆM VỤ
+    // =========================================================
+    const playerGroup = new THREE.Group();
+    const pBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.24, 0.62),
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.35, metalness: 0.5 })
+    );
+    pBody.position.y = 0.22;
+    pBody.castShadow = true;
+    playerGroup.add(pBody);
+
+    const pCabin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.2, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
+    );
+    pCabin.position.set(0, 0.4, -0.04);
+    playerGroup.add(pCabin);
+
+    const pBeacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 2.4 })
+    );
+    pBeacon.position.set(0, 0.58, -0.04);
+    playerGroup.add(pBeacon);
+
+    const pHeadlight = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 1.5, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+    );
+    pHeadlight.rotation.x = Math.PI / 2;
+    pHeadlight.position.set(0, 0.24, 1.05);
+    playerGroup.add(pHeadlight);
+    scene.add(playerGroup);
+
+    const checkpointMeshes: {
+      id: string;
+      crystal: THREE.Mesh;
+      ring: THREE.Mesh;
+      pillar: THREE.Mesh;
+      cp: GameCheckpoint;
+    }[] = [];
+
+    EXPLORATION_CHECKPOINTS.forEach((cp) => {
+      const cy = Math.max(0.25, sampleTerrainHeight(cp.x, cp.z));
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.28, 0),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 2.0 })
+      );
+      crystal.position.set(cp.x, cy + 0.9, cp.z);
+      scene.add(crystal);
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.65, 0.85, 28),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(cp.x, cy + 0.12, cp.z);
+      scene.add(ring);
+
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.35, 3.2, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+      );
+      pillar.position.set(cp.x, cy + 1.6, cp.z);
+      scene.add(pillar);
+
+      checkpointMeshes.push({ id: cp.id, crystal, ring, pillar, cp });
+    });
+
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth || 1000;
@@ -1295,6 +1441,67 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       }
 
       // Render qua EffectComposer (UnrealBloom)
+      // Cập nhật Nhân vật & Camera Chế độ Game Khám phá 3D
+      const inGame = gameModeRef.current;
+      playerGroup.visible = inGame;
+      checkpointMeshes.forEach((cm) => {
+        cm.crystal.visible = inGame;
+        cm.ring.visible = inGame;
+        cm.pillar.visible = inGame;
+        const done = discoveredRef.current.includes(cm.id);
+        const col = done ? 0x10b981 : 0xf59e0b;
+        (cm.crystal.material as THREE.MeshStandardMaterial).color.setHex(col);
+        (cm.crystal.material as THREE.MeshStandardMaterial).emissive.setHex(col);
+        (cm.ring.material as THREE.MeshBasicMaterial).color.setHex(col);
+        (cm.pillar.material as THREE.MeshBasicMaterial).color.setHex(col);
+        cm.crystal.rotation.y = t * 2.2;
+        cm.crystal.position.y = Math.max(0.25, sampleTerrainHeight(cm.cp.x, cm.cp.z)) + 0.9 + Math.sin(t * 3) * 0.12;
+      });
+
+      if (inGame) {
+        const keys = keysPressedRef.current;
+        let moveF = 0;
+        let turn = 0;
+        if (keys['w'] || keys['arrowup']) moveF += 1;
+        if (keys['s'] || keys['arrowdown']) moveF -= 1;
+        if (keys['a'] || keys['arrowleft']) turn += 1;
+        if (keys['d'] || keys['arrowright']) turn -= 1;
+
+        const ps = playerStateRef.current;
+        ps.yaw += turn * dt * 2.4;
+        const speed = 4.6;
+        ps.x = Math.max(-9.8, Math.min(9.8, ps.x + Math.sin(ps.yaw) * moveF * speed * dt));
+        ps.z = Math.max(-9.8, Math.min(9.8, ps.z + Math.cos(ps.yaw) * moveF * speed * dt));
+
+        const groundY = sampleTerrainHeight(ps.x, ps.z);
+        const waterLevel = ps.x > 2.55 ? upperY : lowerY;
+        const py = Math.max(groundY, waterLevel);
+        playerGroup.position.set(ps.x, py, ps.z);
+        playerGroup.rotation.y = ps.yaw;
+
+        // Camera góc nhìn thứ 3 bám theo nhân vật
+        const camBack = 5.4;
+        const camHeight = 3.6;
+        const targetCamPos = new THREE.Vector3(
+          ps.x - Math.sin(ps.yaw) * camBack,
+          py + camHeight,
+          ps.z - Math.cos(ps.yaw) * camBack
+        );
+        camera.position.lerp(targetCamPos, 0.12);
+        controls.target.lerp(new THREE.Vector3(ps.x, py + 0.6, ps.z), 0.16);
+        controls.update();
+
+        // Kiểm tra chạm Checkpoint
+        checkpointMeshes.forEach((cm) => {
+          const dist = Math.hypot(ps.x - cm.cp.x, ps.z - cm.cp.z);
+          if (dist < 1.35 && !discoveredRef.current.includes(cm.id)) {
+            discoveredRef.current = [...discoveredRef.current, cm.id];
+            setDiscoveredIds(discoveredRef.current);
+            setActiveDiscovery(cm.cp);
+          }
+        });
+      }
+
       composer.render();
 
       // Chiếu tọa độ 3D -> 2D cho nhãn HUD
@@ -1353,6 +1560,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       controls.removeEventListener('start', cancelFly);
       controls.dispose();
       composer.dispose();
@@ -1416,6 +1625,22 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
+            {/* Nút bật/tắt Trò chơi Khám phá 3D */}
+            <button
+              onClick={() => {
+                setGameMode((v) => !v);
+                setAutoRotate(false);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                gameMode
+                  ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/30'
+                  : 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:brightness-110'
+              }`}
+            >
+              <Gamepad2 className="w-4 h-4" />
+              <span>{gameMode ? 'Đang chơi Khám phá 3D' : 'Chơi Khám phá 3D'}</span>
+            </button>
+
             {/* Thời gian trong ngày */}
             <div className="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5">
               <button
@@ -1642,8 +1867,92 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           </div>
 
           <div className="absolute bottom-2.5 left-3 text-[11px] text-slate-200 bg-slate-900/75 px-2.5 py-1 rounded-lg border border-slate-700/70 backdrop-blur-sm">
-            Kéo chuột trái xoay • Chuột phải dịch chuyển • Cuộn để phóng to/thu nhỏ
+            {gameMode
+              ? 'Phím W A S D hoặc Mũi tên (hoặc D-pad) để lái xe tuần tra khám phá 5 trạm!'
+              : 'Kéo chuột trái xoay • Chuột phải dịch chuyển • Cuộn để phóng to/thu nhỏ'}
           </div>
+
+          {/* GAME HUD: Tiến độ Khám phá, Thẻ Kiến thức & D-Pad cảm ứng */}
+          {gameMode && (
+            <>
+              <div className="absolute top-14 left-3 bg-slate-950/88 border border-emerald-400/50 rounded-xl px-3 py-2 text-[11px] text-white space-y-1 z-20 backdrop-blur-md">
+                <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                  NHIỆM VỤ KHÁM PHÁ: {discoveredIds.length} / {EXPLORATION_CHECKPOINTS.length} TRẠM
+                </div>
+                <div className="text-amber-300 font-mono font-bold">
+                  Điểm tuần tra: {discoveredIds.length * 200} PTS
+                </div>
+                {discoveredIds.length === EXPLORATION_CHECKPOINTS.length && (
+                  <div className="text-[10px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 rounded px-2 py-1 flex items-center justify-between gap-2">
+                    <span>🏆 Hoàn thành xuất sắc!</span>
+                    <button
+                      onClick={() => {
+                        setDiscoveredIds([]);
+                        setActiveDiscovery(null);
+                      }}
+                      className="underline font-bold cursor-pointer"
+                    >
+                      Chơi lại
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {activeDiscovery && (
+                <div className="absolute bottom-12 left-1/2 -translate-x-1/2 bg-slate-950/92 border border-cyan-400/60 rounded-xl px-4 py-2.5 max-w-md w-[90%] text-xs text-white shadow-2xl z-20 backdrop-blur-md">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-cyan-300">✓ Đã khám phá: {activeDiscovery.title} (+200đ)</span>
+                    <button
+                      onClick={() => setActiveDiscovery(null)}
+                      className="text-slate-400 hover:text-white text-[11px] cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-200 mt-1">{activeDiscovery.fact}</p>
+                </div>
+              )}
+
+              {/* D-Pad cảm ứng cho điện thoại & chuột */}
+              <div className="absolute bottom-4 right-4 grid grid-cols-3 gap-1 w-28 h-28 z-20 select-none">
+                <div />
+                <button
+                  onPointerDown={() => (keysPressedRef.current['w'] = true)}
+                  onPointerUp={() => (keysPressedRef.current['w'] = false)}
+                  onPointerLeave={() => (keysPressedRef.current['w'] = false)}
+                  className="bg-slate-900/85 active:bg-cyan-500 text-white rounded-lg border border-cyan-400/40 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+                <div />
+                <button
+                  onPointerDown={() => (keysPressedRef.current['a'] = true)}
+                  onPointerUp={() => (keysPressedRef.current['a'] = false)}
+                  onPointerLeave={() => (keysPressedRef.current['a'] = false)}
+                  className="bg-slate-900/85 active:bg-cyan-500 text-white rounded-lg border border-cyan-400/40 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onPointerDown={() => (keysPressedRef.current['s'] = true)}
+                  onPointerUp={() => (keysPressedRef.current['s'] = false)}
+                  onPointerLeave={() => (keysPressedRef.current['s'] = false)}
+                  className="bg-slate-900/85 active:bg-cyan-500 text-white rounded-lg border border-cyan-400/40 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+                <button
+                  onPointerDown={() => (keysPressedRef.current['d'] = true)}
+                  onPointerUp={() => (keysPressedRef.current['d'] = false)}
+                  onPointerLeave={() => (keysPressedRef.current['d'] = false)}
+                  className="bg-slate-900/85 active:bg-cyan-500 text-white rounded-lg border border-cyan-400/40 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Thanh điều khiển mô phỏng đồng bộ TelemetryStore */}
