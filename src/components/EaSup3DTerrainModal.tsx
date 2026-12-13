@@ -203,6 +203,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     nearTree: false,
     nearWater: false,
     inSafe: false,
+    axeTimer: 0,
+    fishTimer: 0,
+    fishCount: 0,
+    woodCount: 0,
   });
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
@@ -227,6 +231,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       nearTree: false,
       nearWater: false,
       inSafe: false,
+      axeTimer: 0,
+      fishTimer: 0,
+      fishCount: 0,
+      woodCount: 0,
     };
     discoveredRef.current = [];
     setDiscoveredIds([]);
@@ -245,22 +253,37 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
 
   const handleChopTree = () => {
     if (!playerStateRef.current.nearTree) return;
-    setWoodCount((w) => w + 1);
-    playerStateRef.current.score += 60;
-    setScore(playerStateRef.current.score);
-    showToastMsg('🪓 Chặt cây thành công: +1 Gỗ (+60 PTS)');
+    playerStateRef.current.axeTimer = 0.65;
+    const nextWood = playerStateRef.current.woodCount + 1;
+    playerStateRef.current.woodCount = nextWood;
+    setWoodCount(nextWood);
+
+    if (nextWood > 5) {
+      playerStateRef.current.score = Math.max(0, playerStateRef.current.score - 100);
+      playerStateRef.current.energy = Math.max(0, playerStateRef.current.energy - 15);
+      setScore(playerStateRef.current.score);
+      setEnergy(Math.round(playerStateRef.current.energy));
+      showToastMsg('🚨 BÁO ĐỘNG PHÁ RỪNG! Đã chặt quá 5 cây (-100 PTS, Kiểm lâm cảnh báo!)');
+    } else {
+      playerStateRef.current.score += 60;
+      setScore(playerStateRef.current.score);
+      showToastMsg(`🪓 Vung rìu chặt cây: +1 Gỗ (${nextWood}/5 giới hạn bảo vệ rừng)`);
+    }
   };
 
   const handleFish = () => {
     if (!playerStateRef.current.nearWater) return;
+    playerStateRef.current.fishTimer = 1.1;
     const fishes = ['Cá Lóc', 'Cá Trê', 'Cá Chép', 'Cá Rô'];
     const caught = fishes[Math.floor(Math.random() * fishes.length)];
-    setFishCount((f) => f + 1);
+    const nextFish = playerStateRef.current.fishCount + 1;
+    playerStateRef.current.fishCount = nextFish;
+    setFishCount(nextFish);
     playerStateRef.current.energy = Math.min(100, playerStateRef.current.energy + 18);
     playerStateRef.current.score += 80;
     setEnergy(Math.round(playerStateRef.current.energy));
     setScore(playerStateRef.current.score);
-    showToastMsg(`🎣 Câu được ${caught}! +1 Cá (+80 PTS)`);
+    showToastMsg(`🎣 Quăng cần câu được ${caught}! Bỏ vào Balo Cá (${nextFish} con)`);
   };
 
   const handleLearnFirstAid = () => {
@@ -1261,6 +1284,49 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.28, 0.09), limbMat);
     rightArm.position.set(0.2, 0.54, 0);
     charBody.add(rightArm);
+
+    // Rìu 3D cầm tay phải
+    const axeGroup = new THREE.Group();
+    axeGroup.position.set(0, -0.14, 0.14);
+    const axeHandle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.36, 6),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+    );
+    axeHandle.rotation.x = Math.PI / 2;
+    axeGroup.add(axeHandle);
+    const axeBlade = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.14, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+    );
+    axeBlade.position.set(0, 0.04, 0.16);
+    axeGroup.add(axeBlade);
+    rightArm.add(axeGroup);
+
+    // Cần câu 3D cầm tay phải
+    const rodGroup = new THREE.Group();
+    rodGroup.position.set(0, -0.1, 0.12);
+    const rodPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.02, 0.95, 6),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
+    );
+    rodPole.rotation.x = Math.PI / 3;
+    rodPole.position.set(0, 0.22, 0.38);
+    rodGroup.add(rodPole);
+    const bobber = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.8 })
+    );
+    bobber.position.set(0, -0.1, 0.78);
+    rodGroup.add(bobber);
+    rightArm.add(rodGroup);
+
+    // Huy hiệu Balo đựng Cá 3D trên lưng
+    const fishPackBadge = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.8 })
+    );
+    fishPackBadge.position.set(0, 0.06, -0.08);
+    backpack.add(fishPackBadge);
     const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), limbMat);
     leftLeg.position.set(-0.08, 0.2, 0);
     charBody.add(leftLeg);
@@ -1346,14 +1412,44 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     ];
     const safeZoneMeshes = safeZones.map((sz) => {
       const sy = Math.max(0.4, sampleTerrainHeight(sz.x, sz.z));
-      const dome = new THREE.Mesh(
-        new THREE.RingGeometry(1.1, 1.35, 32),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      const shelterGroup = new THREE.Group();
+      shelterGroup.position.set(sz.x, sy, sz.z);
+
+      // Vòng an toàn phát sáng
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.25, 1.5, 32),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
       );
-      dome.rotation.x = -Math.PI / 2;
-      dome.position.set(sz.x, sy + 0.14, sz.z);
-      scene.add(dome);
-      return { dome, x: sz.x, z: sz.z };
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.1;
+      shelterGroup.add(ring);
+
+      // Nhà Trú Ẩn Trên Đồi Cao (cột sàn + mái xanh phát sáng)
+      const stilts = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.45, 0.95),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 })
+      );
+      stilts.position.y = 0.22;
+      shelterGroup.add(stilts);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.05, 0.65, 1.05),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 })
+      );
+      cabin.position.y = 0.72;
+      cabin.castShadow = true;
+      shelterGroup.add(cabin);
+
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.92, 0.55, 4),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0ea5e9, emissiveIntensity: 0.55 })
+      );
+      roof.position.y = 1.32;
+      roof.rotation.y = Math.PI / 4;
+      shelterGroup.add(roof);
+
+      scene.add(shelterGroup);
+      return { dome: shelterGroup, x: sz.x, z: sz.z };
     });
 
     const handleResize = () => {
@@ -1687,9 +1783,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         playerGroup.position.set(ps.x, py, ps.z);
         playerGroup.rotation.y = ps.yaw;
 
-        // Hoạt ảnh Đi bộ vs Bơi lội
+        // Hoạt ảnh Đi bộ vs Bơi lội + Vung Rìu 3D / Quăng Cần Câu 3D
+        if (ps.axeTimer > 0) ps.axeTimer = Math.max(0, ps.axeTimer - dt);
+        if (ps.fishTimer > 0) ps.fishTimer = Math.max(0, ps.fishTimer - dt);
+
         if (isSwimming) {
-          charBody.rotation.x = 1.15; // Nằm ngang bơi
+          charBody.rotation.x = 1.15;
           charBody.position.y = 0.25;
           leftArm.rotation.x = Math.sin(t * 9) * 1.2;
           rightArm.rotation.x = -Math.sin(t * 9) * 1.2;
@@ -1700,40 +1799,61 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           charBody.position.y = 0;
           const walkAmp = moveF !== 0 ? Math.sin(t * (boost ? 14 : 9)) * 0.75 : 0;
           leftArm.rotation.x = walkAmp;
-          rightArm.rotation.x = -walkAmp;
+          rightArm.rotation.x =
+            ps.axeTimer > 0
+              ? -1.4 + Math.sin(ps.axeTimer * 22) * 1.1
+              : ps.fishTimer > 0
+              ? -0.9 + Math.sin(ps.fishTimer * 8) * 0.25
+              : -walkAmp;
           leftLeg.rotation.x = -walkAmp;
           rightLeg.rotation.x = walkAmp;
         }
 
-        // Kiểm tra gần cây, gần nước, trong khu sơ tán
+        // Kiểm tra gần cây, gần nước, trong nhà trú ẩn
         const nearTree = treeBases.some((tb) => Math.hypot(ps.x - tb.x, ps.z - tb.z) < 1.35);
         const nearWater = isSwimming || waterLevel > groundY - 0.25;
-        const inSafeZone = safeZones.some((sz) => Math.hypot(ps.x - sz.x, ps.z - sz.z) < 1.7);
+        const inSafeZone = safeZones.some((sz) => Math.hypot(ps.x - sz.x, ps.z - sz.z) < 1.85);
         ps.nearTree = nearTree;
         ps.nearWater = nearWater;
         ps.inSafe = inSafeZone;
 
-        // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu sơ tán, Hòm tiếp tế
+        axeGroup.visible = ps.axeTimer > 0 || (nearTree && !isSwimming);
+        rodGroup.visible = ps.fishTimer > 0 || (nearWater && !nearTree && ps.axeTimer <= 0);
+        fishPackBadge.visible = ps.fishCount > 0;
+
+        // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu trú ẩn (Mất năng lượng nếu có thiên tai mà chưa vào nơi trú ẩn!)
         ps.time += dt;
-        if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 16 : 4.5));
-        else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.0);
-        else ps.energy = Math.min(100, ps.energy + dt * 7);
+        const disasterActive = isFlood || fireRisk;
+        if (inSafeZone) {
+          ps.hp = Math.min(100, ps.hp + dt * 12);
+          ps.energy = Math.min(100, ps.energy + dt * 18);
+        } else {
+          if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 16 : 4.5));
+          else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 2.0);
+          else if (!disasterActive) ps.energy = Math.min(100, ps.energy + dt * 6);
+
+          if (disasterActive) {
+            ps.energy = Math.max(0, ps.energy - dt * 6.5);
+          }
+        }
 
         let warn = '';
         const nearFire = fireRisk && Math.hypot(ps.x + 1.9, ps.z - 7.4) < 2.6;
 
-        if (nearFire) {
+        if (ps.woodCount > 5) {
+          warn = '🚨 BÁO ĐỘNG PHÁ RỪNG! ĐÃ CHẶT QUÁ 5 CÂY — NGỪNG CHẶT NGAY!';
+        } else if (nearFire) {
           ps.hp = Math.max(0, ps.hp - dt * 16);
           warn = '🔥 CHÁY VÀO NGƯỜI! MẤT MÁU NHANH — RỜI KHỎI NGAY!';
         } else if (isSwimming && s.dischargeQ >= 100) {
           if (inDeepFlood) ps.hp = Math.max(0, ps.hp - dt * 7);
-          warn = '🌊 NƯỚC LŨ MẠNH ĐANG CUỐN TRÔI! BƠI VÀO BỜ!';
+          warn = '🌊 NƯỚC LŨ MẠNH ĐANG CUỐN TRÔI! BƠI LÊN NƠI TRÚ ẨN ĐỒI CAO!';
+        } else if (inSafeZone) {
+          warn = '🏠 NHÀ TRÚ ẨN AN TOÀN: Hồi Máu/Năng lượng & Học Sơ Cứu!';
+        } else if (disasterActive) {
+          warn = '⚠️ ĐANG CÓ THIÊN TAI! CHẠY VÀO NHÀ TRÚ ẨN ĐỂ KHÔNG BỊ TRỪ NĂNG LƯỢNG!';
         } else if (isSwimming) {
           warn = '🏊 Đang bơi dưới nước (Giữ W/A/S/D để bơi)';
-        } else if (inSafeZone) {
-          ps.hp = Math.min(100, ps.hp + dt * 12);
-          ps.energy = Math.min(100, ps.energy + dt * 16);
-          warn = '🛡️ KHU AN TOÀN: Hồi máu & Có thể Học Sơ Cứu!';
         }
 
         // Nhặt Hòm Tiếp Tế
@@ -2171,9 +2291,11 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
                     <div className="h-full bg-cyan-400" style={{ width: `${energy}%` }} />
                   </div>
                 </div>
-                <div className="text-[10px] text-slate-300 flex items-center justify-between">
+                <div className="text-[10px] text-slate-300 flex items-center justify-between flex-wrap gap-1">
                   <span>Trạm: <strong>{discoveredIds.length}/{EXPLORATION_CHECKPOINTS.length}</strong></span>
-                  <span>🪵 Gỗ: <strong>{woodCount}</strong> · 🐟 Cá: <strong>{fishCount}</strong> · 🩹 Sơ cứu: <strong>{firstAidCount}</strong></span>
+                  <span className={woodCount > 5 ? 'text-rose-400 font-bold animate-pulse' : ''}>
+                    🪵 Gỗ: <strong>{woodCount}/5</strong> · 🎒 Balo Cá: <strong>{fishCount}</strong> · 🩹 <strong>{firstAidCount}</strong>
+                  </span>
                 </div>
                 {hazardMsg && (
                   <div className="text-[10px] font-bold px-2 py-1 rounded bg-slate-900 border border-amber-400/40 text-amber-300">
