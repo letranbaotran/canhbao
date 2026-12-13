@@ -225,9 +225,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
   };
 
-  // Chế độ Tự Nhiên: Thiên tai ngẫu nhiên buộc người chơi chạy vào Nơi Trú Ẩn
+  // Chế độ Tự Nhiên: Chỉ chạy thiên tai ngẫu nhiên khi đang ở trong Game và bật nút Tự Nhiên (Ngẫu nhiên)
   useEffect(() => {
-    if (!isOpen || envMode !== 'NATURE_RANDOM') return;
+    if (!gameMode && envMode === 'NATURE_RANDOM') {
+      setEnvMode('DISASTER_MANUAL');
+    }
+    if (!isOpen || !gameMode || envMode !== 'NATURE_RANDOM') return;
     const triggerRandomNature = () => {
       const roll = Math.random();
       if (roll < 0.34) {
@@ -257,7 +260,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const timer = setInterval(triggerRandomNature, 12000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, envMode]);
+  }, [isOpen, gameMode, envMode]);
 
   const resetSurvivalGame = () => {
     playerStateRef.current = {
@@ -2602,39 +2605,41 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           )}
         </div>
 
-        {/* Thanh điều khiển: 2 Nút Chế độ (Thiên Tai Điều Chỉnh vs Tự Nhiên Ngẫu Nhiên) */}
+        {/* Thanh điều khiển: 2 Nút Chế độ chỉ hiển thị trong Game Sinh Tồn 3D */}
         <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => {
-                setEnvMode('DISASTER_MANUAL');
-                updateHoThuongElevation(216.3);
-                setIotData(
-                  { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
-                  { broadcast: true }
-                );
-              }}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                envMode === 'DISASTER_MANUAL'
-                  ? 'bg-rose-600 text-white shadow-md'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              🌋 Thiên Tai (Điều chỉnh)
-            </button>
-            <button
-              onClick={() => setEnvMode('NATURE_RANDOM')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                envMode === 'NATURE_RANDOM'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              🌿 Tự Nhiên (Ngẫu nhiên)
-            </button>
-          </div>
+          {gameMode && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => {
+                  setEnvMode('DISASTER_MANUAL');
+                  updateHoThuongElevation(216.3);
+                  setIotData(
+                    { ...iotData, tk293: { ...iotData.tk293, temperature: 32.4, smokeCo: 11 } },
+                    { broadcast: true }
+                  );
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                  envMode === 'DISASTER_MANUAL'
+                    ? 'bg-rose-600 text-white shadow-md'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                🌋 Thiên Tai (Điều chỉnh)
+              </button>
+              <button
+                onClick={() => setEnvMode('NATURE_RANDOM')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                  envMode === 'NATURE_RANDOM'
+                    ? 'bg-emerald-500 text-slate-950 shadow-md'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                🌿 Tự Nhiên (Ngẫu nhiên)
+              </button>
+            </div>
+          )}
 
-          {envMode === 'NATURE_RANDOM' ? (
+          {gameMode && envMode === 'NATURE_RANDOM' ? (
             <div className="flex-1 flex items-center justify-between gap-2 bg-slate-950/70 border border-emerald-500/35 rounded-lg px-3 py-1.5 text-xs">
               <span className="text-emerald-300 font-bold">{natureEventLabel}</span>
               <span className="text-[11px] text-slate-400 hidden sm:inline">
