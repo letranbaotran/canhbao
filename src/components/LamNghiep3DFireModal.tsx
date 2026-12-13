@@ -102,10 +102,11 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const composer = new EffectComposer(renderer);
+    const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
+    const composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.5, 0.58, 0.84);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.46, 0.52, 0.86);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -152,11 +153,20 @@ export const LamNghiep3DFireModal: React.FC<LamNghiep3DFireModalProps> = ({ isOp
 
     const hemi = new THREE.HemisphereLight(0xffdcb8, 0x132018, 0.75);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffd2a1, 1.9);
+    const sun = new THREE.DirectionalLight(0xffd2a1, 2.05);
     sun.position.set(14, 16, 8);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -14;
+    sun.shadow.camera.right = 14;
+    sun.shadow.camera.top = 14;
+    sun.shadow.camera.bottom = -14;
+    sun.shadow.bias = -0.0003;
     scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0x60a5fa, 0.55);
+    rim.position.set(-12, 9, -10);
+    scene.add(rim);
 
     // Ánh sáng lửa lập lòe đổ bóng thật lên rừng cây
     const fireLight = new THREE.PointLight(0xff5a1f, 0, 18, 1.4);

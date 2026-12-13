@@ -88,10 +88,11 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const composer = new EffectComposer(renderer);
+    const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
+    const composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.5, 0.86);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.45, 0.88);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -168,11 +169,22 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
 
     const hemi = new THREE.HemisphereLight(0xbbe2ff, 0x1e293b, 0.85);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff5de, 2.25);
+    const sun = new THREE.DirectionalLight(0xfff5de, 2.35);
     sun.position.set(14, 18, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -14;
+    sun.shadow.camera.right = 14;
+    sun.shadow.camera.top = 14;
+    sun.shadow.camera.bottom = -14;
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 55;
+    sun.shadow.bias = -0.0003;
     scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    rim.position.set(-12, 8, -10);
+    scene.add(rim);
 
     const lightning = new THREE.PointLight(0xdbeafe, 0, 45);
     lightning.position.set(0, 12, 4);
@@ -197,12 +209,38 @@ export const HoThuong3DDamModal: React.FC<HoThuong3DDamModalProps> = ({ isOpen, 
     bumpTex.wrapT = THREE.RepeatWrapping;
     bumpTex.repeat.set(8, 8);
 
+    // Texture tấm bê tông kiến trúc đập sắc nét
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = 256;
+    cCanvas.height = 256;
+    const cc = cCanvas.getContext('2d')!;
+    cc.fillStyle = '#9aa6b8';
+    cc.fillRect(0, 0, 256, 256);
+    cc.strokeStyle = 'rgba(30,41,59,0.28)';
+    cc.lineWidth = 3;
+    for (let y = 0; y < 256; y += 64) {
+      cc.beginPath();
+      cc.moveTo(0, y);
+      cc.lineTo(256, y);
+      cc.stroke();
+    }
+    for (let x = 0; x < 256; x += 64) {
+      cc.beginPath();
+      cc.moveTo(x, 0);
+      cc.lineTo(x, 256);
+      cc.stroke();
+    }
+    const concreteTex = new THREE.CanvasTexture(cCanvas);
+    concreteTex.wrapS = THREE.RepeatWrapping;
+    concreteTex.wrapT = THREE.RepeatWrapping;
+    concreteTex.repeat.set(4, 2);
+
     const concreteMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
+      map: concreteTex,
       bumpMap: bumpTex,
-      bumpScale: 0.04,
-      roughness: 0.72,
-      metalness: 0.14,
+      bumpScale: 0.05,
+      roughness: 0.68,
+      metalness: 0.16,
     });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8, metalness: 0.2 });
     const rockMat = new THREE.MeshStandardMaterial({

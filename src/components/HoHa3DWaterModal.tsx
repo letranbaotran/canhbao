@@ -85,10 +85,11 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const composer = new EffectComposer(renderer);
+    const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
+    const composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.5, 0.86);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.45, 0.88);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -124,11 +125,20 @@ export const HoHa3DWaterModal: React.FC<HoHa3DWaterModalProps> = ({ isOpen, onCl
 
     const hemi = new THREE.HemisphereLight(0xbbe2ff, 0x1e293b, 0.9);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff5de, 2.15);
+    const sun = new THREE.DirectionalLight(0xfff5de, 2.25);
     sun.position.set(10, 15, 8);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -13;
+    sun.shadow.camera.right = 13;
+    sun.shadow.camera.top = 13;
+    sun.shadow.camera.bottom = -13;
+    sun.shadow.bias = -0.0003;
     scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.6);
+    rim.position.set(-10, 7, -9);
+    scene.add(rim);
 
     // Lòng hồ & bờ cỏ + 36 cây ven hồ
     const bankGeo = new THREE.RingGeometry(5.8, 13.0, 48);
