@@ -5,6 +5,8 @@ import { SovereigntyBanner } from './SovereigntyBanner';
 import { WebGISMap } from './WebGISMap';
 import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
+import { EaSupChatbotWidget } from './EaSupChatbotWidget';
+import { EaSup3DTerrainModal } from './EaSup3DTerrainModal';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -56,9 +58,11 @@ import {
   Crosshair,
   AlertTriangle,
   CheckCircle2,
+  Box,
 } from 'lucide-react';
 
 export const CommandCenterDashboard: React.FC = () => {
+  const [show3DModal, setShow3DModal] = useState<boolean>(false);
   const [telemetryTab, setTelemetryTab] = useState<'LIVE' | 'SIMULATOR'>('LIVE');
   const [currentUser, setCurrentUser] = useState<CurrentSessionUser>({
     email: '',
@@ -437,7 +441,7 @@ export const CommandCenterDashboard: React.FC = () => {
 
       {/* 2. Thanh Chỉ số Giám sát Trọng điểm Thời gian thực */}
       <header className="bg-white border-b border-[#0A4393]/20 px-2 sm:px-4 py-2 shadow-sm">
-        <div className="max-w-7xl mx-auto grid grid-cols-3 gap-1.5 sm:gap-2.5 text-xs font-mono">
+        <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2.5 text-xs font-mono">
           {/* 1. Hồ Thượng (Xanh da trời đậm - Đầu tiên) */}
           <div
             className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-all min-w-0 shadow-xs ${
@@ -496,6 +500,24 @@ export const CommandCenterDashboard: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* 4. Nút mở Mô hình 3D Thủy văn & Địa hình Ea Súp */}
+          <button
+            type="button"
+            onClick={() => setShow3DModal(true)}
+            className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-[#0A4393]/40 bg-gradient-to-r from-[#0A4393] to-[#0E7490] hover:brightness-110 text-white transition-all min-w-0 shadow-xs cursor-pointer"
+            title="Mở Mô hình 3D Địa hình & Thủy văn Lưu vực xã Ea Súp"
+          >
+            <Box className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-sky-200" />
+            <div className="min-w-0 text-left">
+              <div className="text-[9px] sm:text-[10px] uppercase font-bold tracking-tight text-sky-200 truncate">
+                MÔ HÌNH 3D
+              </div>
+              <div className="font-extrabold text-[10px] sm:text-xs truncate">
+                Xem Địa hình &amp; Lũ 3D
+              </div>
+            </div>
+          </button>
         </div>
       </header>
 
@@ -1554,6 +1576,10 @@ export const CommandCenterDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Chatbot Trợ lý AI & Mô hình 3D Thủy văn Địa hình */}
+      <EaSupChatbotWidget onOpen3DModel={() => setShow3DModal(true)} />
+      <EaSup3DTerrainModal isOpen={show3DModal} onClose={() => setShow3DModal(false)} />
 
       {/* 4. Footer Thông Tin Đề Tài */}
       <footer className="bg-[#0A4393] border-t border-[#083576] py-3.5 px-4 text-center text-xs text-white font-mono">
