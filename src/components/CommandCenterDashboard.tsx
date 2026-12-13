@@ -7,6 +7,7 @@ import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { IoTSimulatorTab } from './IoTSimulatorTab';
 import { EaSupChatbotWidget } from './EaSupChatbotWidget';
 import { EaSup3DTerrainModal } from './EaSup3DTerrainModal';
+import { EasupResearchSuite } from './research/EasupResearchSuite';
 import { EASUP_VILLAGES } from '@/data/administrative_boundaries';
 import {
   VILLAGE_DISASTER_PROFILES,
@@ -1221,6 +1222,9 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* EASUP RESEARCH – ADVANCED AI INTELLIGENCE SYSTEM (3 Modules: Wildfire AI, Flood AI, AI Research Lab) */}
+        <EasupResearchSuite />
       </main>
 
       {/* MODAL NGUỒN DỮ LIỆU & KIỂM ĐỊNH KHOA HỌC */}
