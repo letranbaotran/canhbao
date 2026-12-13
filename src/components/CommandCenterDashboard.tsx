@@ -994,36 +994,6 @@ export const CommandCenterDashboard: React.FC = () => {
                         </strong>
                       </div>
                     </div>
-
-                    {/* Bộ chọn nhanh cao trình trực chiến để đồng bộ tức thì với Cụm Loa Truyền Thanh Số */}
-                    <div className="mt-2 pt-2 border-t border-[#0A4393]/15 flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                      <span className={isHoThuongRed ? 'text-rose-100 font-semibold' : 'text-slate-600 font-semibold flex items-center gap-1'}>
-                        <Sparkles className="w-3 h-3 text-amber-500" />
-                        Đồng bộ Loa AI:
-                      </span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {[
-                          { lvl: 216.30, label: '216.30m', desc: '216.30m (45 m³/s) — Trạng thái An toàn (Dưới Báo động I)' },
-                          { lvl: 217.54, label: '217.54m', desc: '217.54m (100 m³/s) — Bắt đầu Cảnh báo Cấp 1 (BĐ I - theo TB 135/TB-TL)' },
-                          { lvl: 217.85, label: '217.85m', desc: '217.85m (600 m³/s) — Xả lũ khẩn cấp Cấp 3 (BĐ III - mở 03 cửa tràn theo BC 1775/BC-CTTL)' },
-                          { lvl: 218.62, label: '218.62m', desc: '218.62m (792 m³/s) — Lưu lượng xả thiết kế tràn cửa van P=1% (theo TB 131/TB-TL)' },
-                        ].map((m) => (
-                          <button
-                            key={m.lvl}
-                            type="button"
-                            onClick={() => updateHoThuongElevation(m.lvl)}
-                            className={`px-1.5 py-0.5 rounded font-mono font-bold transition-all cursor-pointer ${
-                              Math.abs(iotData.hoThuong.elevation - m.lvl) < 0.05
-                                ? 'bg-[#0A4393] text-white ring-1 ring-white shadow-xs'
-                                : 'bg-white text-[#0A4393] border border-[#0A4393]/30 hover:bg-[#E6F0FA]'
-                            }`}
-                            title={m.desc}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                   </div>
 
                   {/* Trạm 3: Hồ Ea Súp Hạ (Cấp Nước) - Nguồn sinh hoạt nghiêm ngặt */}
