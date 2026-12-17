@@ -192,6 +192,22 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const [showBackpack, setShowBackpack] = useState<boolean>(false);
   const [equippedTool, setEquippedTool] = useState<'NONE' | 'AXE' | 'ROD'>('NONE');
   const [gameEnv, setGameEnv] = useState({ z: 216.3, q: 45, temp: 32.4, smoke: 11 });
+  const [playerLevel, setPlayerLevel] = useState<number>(1);
+  const [playerXp, setPlayerXp] = useState<number>(0);
+  const [xpToNext, setXpToNext] = useState<number>(100);
+  const [levelUpBanner, setLevelUpBanner] = useState<{ level: number; title: string } | null>(null);
+
+  const getLevelTitle = (lvl: number) => {
+    if (lvl <= 1) return 'Người Mới Sinh Tồn';
+    if (lvl === 2) return 'Trinh Sát Rừng Xanh';
+    if (lvl === 3) return 'Ngư Dân Vùng Lũ';
+    if (lvl === 4) return 'Chiến Sĩ Cứu Hộ';
+    if (lvl === 5) return 'Bậc Thầy Sinh Tồn';
+    return `Huyền Thoại Ea Súp`;
+  };
+  const getXpForNextLevel = (lvl: number) => 100 + (lvl - 1) * 60;
+  const getMaxHp = (lvl: number) => 100 + (lvl - 1) * 15;
+  const getMaxEnergy = (lvl: number) => 100 + (lvl - 1) * 10;
   const calcGameQ = (z: number) =>
     z < 217.54
       ? 45
@@ -223,6 +239,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     fishCount: 0,
     woodCount: 0,
     chopRequested: false,
+    level: 1,
+    xp: 0,
+    xpToNext: 100,
   });
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
@@ -232,6 +251,27 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
   const showToastMsg = (msg: string) => {
     setActionToast(msg);
     setTimeout(() => setActionToast((cur) => (cur === msg ? '' : cur)), 2800);
+  };
+
+  const grantSurvivalXp = (amount: number) => {
+    if (amount <= 0) return;
+    const ps = playerStateRef.current;
+    ps.xp += amount;
+    let leveledUp = false;
+    while (ps.xp >= ps.xpToNext) {
+      ps.xp -= ps.xpToNext;
+      ps.level += 1;
+      ps.xpToNext = getXpForNextLevel(ps.level);
+      ps.hp = getMaxHp(ps.level);
+      ps.energy = getMaxEnergy(ps.level);
+      leveledUp = true;
+    }
+    if (leveledUp) {
+      const title = getLevelTitle(ps.level);
+      setLevelUpBanner({ level: ps.level, title });
+      setTimeout(() => setLevelUpBanner(null), 3200);
+      showToastMsg(`⭐ THĂNG CẤP LV.${ps.level}: ${title}! (+15 Max HP, +10 Max Năng lượng, Hồi đầy 100%)`);
+    }
   };
 
   const resetSurvivalGame = () => {
@@ -252,6 +292,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       fishCount: 0,
       woodCount: 0,
       chopRequested: false,
+      level: 1,
+      xp: 0,
+      xpToNext: 100,
     };
     discoveredRef.current = [];
     setDiscoveredIds([]);
@@ -266,6 +309,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     setFirstAidLesson(null);
     setHazardMsg('');
     setGameOver(false);
+    setPlayerLevel(1);
+    setPlayerXp(0);
+    setXpToNext(100);
+    setLevelUpBanner(null);
   };
 
   const handleChopTree = () => {
@@ -284,8 +331,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
       showToastMsg('🚨 BÁO ĐỘNG PHÁ RỪNG! Đã chặt quá 5 cây (-100 PTS, Kiểm lâm cảnh báo!)');
     } else {
       playerStateRef.current.score += 60;
+      grantSurvivalXp(25);
       setScore(playerStateRef.current.score);
-      showToastMsg(`🪓 Vung rìu chặt cây: +1 Gỗ (${nextWood}/5 giới hạn bảo vệ rừng)`);
+      showToastMsg(`🪓 Vung rìu chặt cây: +1 Gỗ (+25 XP, ${nextWood}/5 giới hạn bảo vệ rừng)`);
     }
   };
 
@@ -297,11 +345,12 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const nextFish = playerStateRef.current.fishCount + 1;
     playerStateRef.current.fishCount = nextFish;
     setFishCount(nextFish);
-    playerStateRef.current.energy = Math.min(100, playerStateRef.current.energy + 18);
+    playerStateRef.current.energy = Math.min(getMaxEnergy(playerStateRef.current.level), playerStateRef.current.energy + 18);
     playerStateRef.current.score += 80;
+    grantSurvivalXp(35);
     setEnergy(Math.round(playerStateRef.current.energy));
     setScore(playerStateRef.current.score);
-    showToastMsg(`🎣 Quăng cần câu được ${caught}! Bỏ vào Balo Cá (${nextFish} con)`);
+    showToastMsg(`🎣 Quăng cần câu được ${caught}! (+35 XP, Balo Cá: ${nextFish} con)`);
   };
 
   const handleLearnFirstAid = () => {
@@ -323,8 +372,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     const lesson = lessons[firstAidCount % lessons.length];
     setFirstAidLesson(lesson);
     setFirstAidCount((c) => c + 1);
-    playerStateRef.current.hp = Math.min(100, playerStateRef.current.hp + 30);
+    playerStateRef.current.hp = Math.min(getMaxHp(playerStateRef.current.level), playerStateRef.current.hp + 30);
     playerStateRef.current.score += 120;
+    grantSurvivalXp(40);
     setHp(Math.round(playerStateRef.current.hp));
     setScore(playerStateRef.current.score);
   };
@@ -333,13 +383,14 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
     if (fishCount < 1 || woodCount < 1) return;
     setFishCount((f) => f - 1);
     setWoodCount((w) => w - 1);
-    playerStateRef.current.hp = Math.min(100, playerStateRef.current.hp + 40);
-    playerStateRef.current.energy = Math.min(100, playerStateRef.current.energy + 40);
+    playerStateRef.current.hp = Math.min(getMaxHp(playerStateRef.current.level), playerStateRef.current.hp + 40);
+    playerStateRef.current.energy = Math.min(getMaxEnergy(playerStateRef.current.level), playerStateRef.current.energy + 40);
     playerStateRef.current.score += 150;
+    grantSurvivalXp(50);
     setHp(Math.round(playerStateRef.current.hp));
     setEnergy(Math.round(playerStateRef.current.energy));
     setScore(playerStateRef.current.score);
-    showToastMsg('🔥 Nấu cá sưởi ấm: +40 HP & +40% Năng lượng (+150 PTS)');
+    showToastMsg('🔥 Nấu cá sưởi ấm: +40 HP, +40 Năng lượng & +50 XP (+150 PTS)');
   };
 
   const simStateRef = useRef({
@@ -1836,7 +1887,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         const ps = playerStateRef.current;
         const boost = keys['shift'] && ps.energy > 5 && moveF !== 0;
         ps.yaw += turn * dt * 2.5;
-        const speed = boost ? 8.2 : 5.2;
+        const speedBonus = 1 + Math.min(0.4, (ps.level - 1) * 0.06);
+        const speed = (boost ? 8.2 : 5.2) * speedBonus;
         ps.x = Math.max(-16.0, Math.min(16.0, ps.x + Math.sin(ps.yaw) * moveF * speed * dt));
         ps.z = Math.max(-16.0, Math.min(16.0, ps.z + Math.cos(ps.yaw) * moveF * speed * dt));
 
@@ -1915,11 +1967,14 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         fishPackBadge.visible = ps.fishCount > 0;
 
         // Sinh tồn: Năng lượng, Nguy hiểm lũ/cháy, Khu trú ẩn (Mất năng lượng nếu có thiên tai mà chưa vào nơi trú ẩn!)
+        const maxHp = getMaxHp(ps.level);
+        const maxEnergy = getMaxEnergy(ps.level);
         ps.time += dt;
         const disasterActive = isFlood || fireRisk;
+        grantSurvivalXp(dt * (disasterActive ? 4.0 : 2.0));
         if (inSafeZone) {
-          ps.hp = Math.min(100, ps.hp + dt * 12);
-          ps.energy = Math.min(100, ps.energy + dt * 4.5);
+          ps.hp = Math.min(maxHp, ps.hp + dt * 12);
+          ps.energy = Math.min(maxEnergy, ps.energy + dt * 4.5);
         } else if (disasterActive) {
           const extraMoveDrain = boost ? 1.5 : isSwimming ? 0.8 : 0;
           ps.energy = Math.max(0, ps.energy - dt * (6.5 + extraMoveDrain));
@@ -1927,7 +1982,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           // Không có thiên tai: năng lượng tụt chậm ơi là chậm khi vận động
           if (boost || isSwimming) ps.energy = Math.max(0, ps.energy - dt * (boost ? 0.45 : 0.25));
           else if (moveF !== 0) ps.energy = Math.max(0, ps.energy - dt * 0.12);
-          else ps.energy = Math.min(100, ps.energy + dt * 0.6);
+          else ps.energy = Math.min(maxEnergy, ps.energy + dt * 0.6);
         }
 
         let warn = '';
@@ -1953,9 +2008,10 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         supplyCrates.forEach((sc) => {
           if (t >= sc.respawnAt && Math.hypot(ps.x - sc.x, ps.z - sc.z) < 1.15) {
             sc.respawnAt = t + 10;
-            if (sc.kind === 'MED') ps.hp = Math.min(100, ps.hp + 30);
-            else ps.energy = Math.min(100, ps.energy + 35);
+            if (sc.kind === 'MED') ps.hp = Math.min(maxHp, ps.hp + 30);
+            else ps.energy = Math.min(maxEnergy, ps.energy + 35);
             ps.score += 150;
+            grantSurvivalXp(20);
           }
         });
 
@@ -1977,6 +2033,7 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           if (dist < 1.45 && !discoveredRef.current.includes(cm.id)) {
             discoveredRef.current = [...discoveredRef.current, cm.id];
             ps.score += 200;
+            grantSurvivalXp(45);
             setDiscoveredIds(discoveredRef.current);
             setActiveDiscovery(cm.cp);
           }
@@ -1986,8 +2043,8 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           // Hết năng lượng hoặc máu -> Tự động hồi sinh tại Nhà Trú Ẩn An Toàn!
           ps.x = -12.2;
           ps.z = 11.2;
-          ps.hp = 100;
-          ps.energy = 100;
+          ps.hp = maxHp;
+          ps.energy = maxEnergy;
           ps.dead = false;
           setGameOver(false);
           showToastMsg('💫 Hết năng lượng/máu! Nhân vật đã hồi sinh tại Nhà Trú Ẩn!');
@@ -1995,6 +2052,9 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
         setHp(Math.round(ps.hp));
         setEnergy(Math.round(ps.energy));
         setScore(ps.score);
+        setPlayerLevel(ps.level);
+        setPlayerXp(Math.floor(ps.xp));
+        setXpToNext(ps.xpToNext);
         setSurvivalSec(Math.floor(ps.time));
         setHazardMsg(warn);
         setNearAction({ tree: nearTree, water: nearWater, safe: inSafeZone, swimming: isSwimming });
@@ -2351,21 +2411,43 @@ export const EaSup3DTerrainModal: React.FC<EaSup3DTerrainModalProps> = ({
           {/* GAME HUD: Tiến độ Khám phá, Thẻ Kiến thức & D-Pad cảm ứng */}
           {gameMode && (
             <>
-              <div className="absolute top-14 left-3 bg-slate-950/88 border border-emerald-400/50 rounded-xl px-3 py-2.5 text-[11px] text-white space-y-1.5 z-20 backdrop-blur-md w-60">
+              {levelUpBanner && (
+                <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 px-5 py-2.5 rounded-2xl shadow-2xl border-2 border-white font-black text-center animate-bounce">
+                  <div className="text-sm sm:text-base tracking-wide">⭐ THĂNG CẤP LV.{levelUpBanner.level}! ⭐</div>
+                  <div className="text-[11px] font-bold">
+                    {levelUpBanner.title} • +15 Max HP • +10 Max Năng lượng • Hồi đầy 100%
+                  </div>
+                </div>
+              )}
+
+              <div className="absolute top-14 left-3 bg-slate-950/88 border border-emerald-400/50 rounded-xl px-3 py-2.5 text-[11px] text-white space-y-1.5 z-20 backdrop-blur-md w-64">
                 <div className="font-bold text-emerald-300 flex items-center justify-between">
                   <span className="flex items-center gap-1"><Trophy className="w-3.5 h-3.5 text-amber-400" /> SINH TỒN EA SÚP</span>
                   <span className="font-mono text-amber-300">{survivalSec}s · {score}đ</span>
                 </div>
-                <div>
-                  <div className="flex justify-between text-[10px]"><span>❤️ An toàn (HP)</span><span>{hp}%</span></div>
+                {/* Huy hiệu Level & Thanh XP */}
+                <div className="bg-slate-900/90 border border-violet-400/40 rounded-lg px-2 py-1.5 space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-black text-amber-300">LV.{playerLevel} · {getLevelTitle(playerLevel)}</span>
+                    <span className="font-mono text-violet-300">{playerXp}/{xpToNext} XP</span>
+                  </div>
                   <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                    <div className={`h-full ${hp < 35 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${hp}%` }} />
+                    <div
+                      className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-400 transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.round((playerXp / Math.max(1, xpToNext)) * 100))}%` }}
+                    />
                   </div>
                 </div>
                 <div>
-                  <div className="flex justify-between text-[10px]"><span>⚡ Năng lượng (Shift tăng tốc)</span><span>{energy}%</span></div>
+                  <div className="flex justify-between text-[10px]"><span>❤️ An toàn (HP)</span><span>{hp}/{getMaxHp(playerLevel)}</span></div>
                   <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                    <div className="h-full bg-cyan-400" style={{ width: `${energy}%` }} />
+                    <div className={`h-full ${hp < 35 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, Math.round((hp / getMaxHp(playerLevel)) * 100))}%` }} />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10px]"><span>⚡ Năng lượng (Shift tăng tốc)</span><span>{energy}/{getMaxEnergy(playerLevel)}</span></div>
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div className="h-full bg-cyan-400" style={{ width: `${Math.min(100, Math.round((energy / getMaxEnergy(playerLevel)) * 100))}%` }} />
                   </div>
                 </div>
                 <div className="text-[10px] text-slate-300 flex items-center justify-between flex-wrap gap-1">
