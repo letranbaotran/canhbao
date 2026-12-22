@@ -262,6 +262,41 @@ export const CommandCenterDashboard: React.FC = () => {
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [networkSyncMsg, setNetworkSyncMsg] = useState<string | null>(null);
   const [mqttStatus, setMqttStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
+  const [esp32Record, setEsp32Record] = useState<{
+    deviceId: string;
+    fire: boolean;
+    soil1Alert: boolean;
+    soil1Raw: number;
+    soil1Percent: number;
+    soil2Alert: boolean;
+    soil2Raw: number;
+    soil2Percent: number;
+    alertLevel: string;
+    receivedAt: string;
+  } | null>(null);
+
+  // Tự động đọc dữ liệu cảm biến thật từ mạch ESP32 (/api/iot/ingest/)
+  useEffect(() => {
+    let active = true;
+    const fetchEsp32 = async () => {
+      try {
+        const res = await fetch('/api/iot/ingest/?deviceId=tram-thu-nghiem-01', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.record) {
+          setEsp32Record(json.record);
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    };
+    fetchEsp32();
+    const timer = setInterval(fetchEsp32, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Lắng nghe tín hiệu đồng bộ từ các máy khác qua MQTT Broker / BroadcastChannel
   useEffect(() => {
@@ -305,7 +340,8 @@ export const CommandCenterDashboard: React.FC = () => {
     iotData.hoTrungChuyen.overflowRisk === 'Cao' ||
     iotData.hoTrungChuyen.dykeStatus === 'Tràn bờ';
 
-  const isAnyRedAlert = isTk293Red || isHoThuongRed || isHoHaRed || isHoTrungChuyenRed;
+  const isEsp32FireRed = Boolean(esp32Record?.fire);
+  const isAnyRedAlert = isTk293Red || isHoThuongRed || isHoHaRed || isHoTrungChuyenRed || isEsp32FireRed;
   const isAnyAlertActive =
     isAnyRedAlert ||
     isHoThuongYellow ||
@@ -483,6 +519,8 @@ export const CommandCenterDashboard: React.FC = () => {
                 ? `LÂM NGHIỆP TK-293 BÁO ĐỘNG CHÁY (${iotData.tk293.temperature}°C)`
                 : isHoHaRed
                 ? `PHÁT HIỆN ${iotData.hoHa.illegalCages} LỒNG BÈ TẠI HỒ HẠ`
+                : isEsp32FireRed
+                ? `PHÁT HIỆN LỬA THỰC TẾ TẠI TRẠM ESP32 (${esp32Record?.deviceId || 'tram-thu-nghiem-01'})`
                 : `KỊCH BẢN ${hydraulicModel.code} - ${hydraulicModel.affectedVillages.length} THÔN BỊ ẢNH HƯỞNG`}
             </span>
           </div>
@@ -1105,6 +1143,61 @@ export const CommandCenterDashboard: React.FC = () => {
                         </strong>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Trạm 5: Trạm Cảm Biến Thực Địa ESP32 (tram-thu-nghiem-01) */}
+                  <div
+                    className={`p-2.5 rounded-lg border transition-all duration-300 ${
+                      isEsp32FireRed
+                        ? 'emergency-flash text-white'
+                        : 'bg-emerald-50/70 border-emerald-500/30 hover:border-emerald-500/50'
+                    }`}
+                  >
+                    <div className={`flex items-center justify-between font-bold ${isEsp32FireRed ? 'text-white' : 'text-emerald-800'}`}>
+                      <span className="flex items-center gap-1.5">
+                        <Cpu className={`w-3.5 h-3.5 ${isEsp32FireRed ? 'text-white siren-wobble' : 'text-emerald-600'}`} />
+                        <span>Trạm Thực Địa ESP32</span>
+                      </span>
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                        esp32Record
+                          ? isEsp32FireRed
+                            ? 'bg-white/20 text-white'
+                            : 'bg-emerald-100 text-emerald-700'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        {esp32Record ? 'Dữ liệu thật' : 'Chờ ESP32'}
+                      </span>
+                    </div>
+
+                    {esp32Record ? (
+                      <div className={`mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] ${isEsp32FireRed ? 'text-rose-100' : 'text-slate-700'}`}>
+                        <div className="col-span-2 flex items-center justify-between">
+                          <span>Ngọn lửa IR:</span>
+                          <strong className={isEsp32FireRed ? 'text-white font-black' : 'text-emerald-700'}>
+                            {esp32Record.fire ? '🚨 PHÁT HIỆN LỬA!' : 'An toàn (Không có lửa)'}
+                          </strong>
+                        </div>
+                        <div>
+                          Độ ẩm đất 1:{' '}
+                          <strong className={isEsp32FireRed ? 'text-white' : 'text-[#0A4393]'}>
+                            {esp32Record.soil1Percent}% {esp32Record.soil1Alert ? '(Ngưỡng)' : ''}
+                          </strong>
+                        </div>
+                        <div>
+                          Độ ẩm đất 2:{' '}
+                          <strong className={isEsp32FireRed ? 'text-white' : 'text-[#0A4393]'}>
+                            {esp32Record.soil2Percent}% {esp32Record.soil2Alert ? '(Ngưỡng)' : ''}
+                          </strong>
+                        </div>
+                        <div className={`col-span-2 text-[10px] ${isEsp32FireRed ? 'text-rose-100' : 'text-slate-500'}`}>
+                          Cập nhật: {new Date(esp32Record.receivedAt).toLocaleTimeString('vi-VN')} ({esp32Record.deviceId})
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 text-[10.5px] text-slate-500">
+                        Đang chờ gói tin từ mạch <code>tram-thu-nghiem-01</code>...
+                      </div>
+                    )}
                   </div>
                 </div>
 
