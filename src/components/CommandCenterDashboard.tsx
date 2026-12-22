@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { SovereigntyBanner } from './SovereigntyBanner';
 import { WebGISMap } from './WebGISMap';
 import { ArticleAudioPlayer } from './ArticleAudioPlayer';
@@ -274,8 +274,9 @@ export const CommandCenterDashboard: React.FC = () => {
     alertLevel: string;
     receivedAt: string;
   } | null>(null);
+  const prevEsp32AlertRef = useRef({ fire: false, soil1: false, soil2: false });
 
-  // Tự động đọc dữ liệu cảm biến thật từ mạch ESP32 (/api/iot/ingest/)
+  // Tự động đọc dữ liệu cảm biến thật từ mạch ESP32 (/api/iot/ingest/) & đồng bộ cảnh báo toàn hệ thống + bản đồ
   useEffect(() => {
     let active = true;
     const fetchEsp32 = async () => {
@@ -284,7 +285,44 @@ export const CommandCenterDashboard: React.FC = () => {
         if (!res.ok) return;
         const json = await res.json();
         if (active && json?.record) {
-          setEsp32Record(json.record);
+          const rec = json.record;
+          setEsp32Record(rec);
+
+          const nextFire = Boolean(rec.fire);
+          const nextSoil1 = Boolean(rec.soil1Alert || rec.soil1Percent >= 60);
+          const nextSoil2 = Boolean(rec.soil2Alert || rec.soil2Percent >= 60);
+          const prev = prevEsp32AlertRef.current;
+
+          if (nextFire !== prev.fire) {
+            setIotData(
+              {
+                ...iotData,
+                tk293: {
+                  ...iotData.tk293,
+                  temperature: nextFire ? 48.5 : 32.4,
+                  smokeCo: nextFire ? 68 : 11,
+                },
+              },
+              { broadcast: false }
+            );
+          }
+          if (nextSoil1 !== prev.soil1) {
+            updateHoThuongElevation(nextSoil1 ? 217.85 : 216.3);
+          }
+          if (nextSoil2 !== prev.soil2) {
+            setIotData(
+              {
+                ...iotData,
+                hoHa: {
+                  ...iotData.hoHa,
+                  elevation: nextSoil2 ? 197.2 : 196.35,
+                  status: nextSoil2 ? 'Cảnh báo ô nhiễm' : 'An toàn',
+                },
+              },
+              { broadcast: false }
+            );
+          }
+          prevEsp32AlertRef.current = { fire: nextFire, soil1: nextSoil1, soil2: nextSoil2 };
         }
       } catch {
         // Bỏ qua lỗi mạng tạm thời
@@ -296,6 +334,7 @@ export const CommandCenterDashboard: React.FC = () => {
       active = false;
       clearInterval(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Lắng nghe tín hiệu đồng bộ từ các máy khác qua MQTT Broker / BroadcastChannel
@@ -334,7 +373,7 @@ export const CommandCenterDashboard: React.FC = () => {
     (iotData.hoThuong.discharge >= 100 ||
       iotData.hoThuong.elevation >= 217.54 ||
       iotData.hoThuong.riseRate >= 15);
-  const isHoHaRed = iotData.hoHa.illegalCages > 0;
+  const isHoHaRed = iotData.hoHa.illegalCages > 0 || Boolean(esp32Record && (esp32Record.soil2Alert || esp32Record.soil2Percent >= 60));
   const isHoTrungChuyenRed =
     iotData.hoTrungChuyen.dissolvedOxygen < 4.0 ||
     iotData.hoTrungChuyen.overflowRisk === 'Cao' ||
@@ -518,11 +557,11 @@ export const CommandCenterDashboard: React.FC = () => {
             </span>
             {esp32Record ? (
               <span className="text-slate-700">
-                🔥 Lửa: <strong className={isEsp32FireRed ? 'text-rose-600' : 'text-emerald-700'}>{esp32Record.fire ? '1 (CHÁY!)' : '0 (An toàn)'}</strong>
+                🔥 CHÁY RỪNG: <strong className={isEsp32FireRed ? 'text-rose-600' : 'text-emerald-700'}>{esp32Record.fire ? '1 (CHÁY!)' : '0 (An toàn)'}</strong>
                 {' • '}
-                💧 Đất 1: <strong className={isEsp32Soil1Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil1Percent}%{isEsp32Soil1Alert ? ' 🚨 >=60%' : ''}</strong>
+                🌊 HỒ EA SÚP THƯỢNG: <strong className={isEsp32Soil1Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil1Percent}%{isEsp32Soil1Alert ? ' 🚨 >=60%' : ''}</strong>
                 {' • '}
-                💧 Đất 2: <strong className={isEsp32Soil2Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil2Percent}%{isEsp32Soil2Alert ? ' 🚨 >=60%' : ''}</strong>
+                💧 HỒ EA SÚP HẠ: <strong className={isEsp32Soil2Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil2Percent}%{isEsp32Soil2Alert ? ' 🚨 >=60%' : ''}</strong>
               </span>
             ) : (
               <span className="text-slate-500">Đang chờ gói tin HTTP 200 từ mạch ESP32...</span>
@@ -550,9 +589,9 @@ export const CommandCenterDashboard: React.FC = () => {
                 : isHoHaRed
                 ? `PHÁT HIỆN ${iotData.hoHa.illegalCages} LỒNG BÈ TẠI HỒ HẠ`
                 : isEsp32FireRed
-                ? `PHÁT HIỆN LỬA THỰC TẾ TẠI TRẠM ESP32 (${esp32Record?.deviceId || 'tram-thu-nghiem-01'})`
+                ? `CHÁY RỪNG THỰC TẾ TỪ TRẠM ESP32 (${esp32Record?.deviceId || 'tram-thu-nghiem-01'})`
                 : isEsp32SoilAlert
-                ? `ĐỘ ẨM ĐẤT TRẠM ESP32 ĐẠT NGƯỠNG BÁO ĐỘNG >= 60% (Đất 1: ${esp32Record?.soil1Percent ?? 0}% • Đất 2: ${esp32Record?.soil2Percent ?? 0}%)`
+                ? `BÁO ĐỘNG NGƯỠNG ≥ 60%: ${isEsp32Soil1Alert ? `HỒ EA SÚP THƯỢNG (${esp32Record?.soil1Percent ?? 0}%) ` : ''}${isEsp32Soil2Alert ? `HỒ EA SÚP HẠ (${esp32Record?.soil2Percent ?? 0}%)` : ''}`
                 : `KỊCH BẢN ${hydraulicModel.code} - ${hydraulicModel.affectedVillages.length} THÔN BỊ ẢNH HƯỞNG`}
             </span>
           </div>
@@ -1176,80 +1215,6 @@ export const CommandCenterDashboard: React.FC = () => {
                       </div>
                     </div>
                   </div>
-
-                  {/* Trạm 5: Trạm Cảm Biến Thực Địa ESP32 (tram-thu-nghiem-01) */}
-                  <div
-                    className={`p-2.5 rounded-lg border transition-all duration-300 ${
-                      isEsp32AnyRed
-                        ? 'emergency-flash text-white'
-                        : 'bg-emerald-50/70 border-emerald-500/30 hover:border-emerald-500/50'
-                    }`}
-                  >
-                    <div className={`flex items-center justify-between font-bold ${isEsp32AnyRed ? 'text-white' : 'text-emerald-800'}`}>
-                      <span className="flex items-center gap-1.5">
-                        <Cpu className={`w-3.5 h-3.5 ${isEsp32AnyRed ? 'text-white siren-wobble' : 'text-emerald-600'}`} />
-                        <span>Trạm Thực Địa ESP32</span>
-                      </span>
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                        esp32Record
-                          ? isEsp32AnyRed
-                            ? 'bg-white/20 text-white'
-                            : 'bg-emerald-100 text-emerald-700'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}>
-                        {esp32Record ? (isEsp32AnyRed ? 'BÁO ĐỘNG THẬT!' : 'Đồng bộ HTTP 200') : 'Chờ ESP32'}
-                      </span>
-                    </div>
-
-                    {esp32Record ? (
-                      <div className={`mt-1.5 space-y-1.5 text-[11px] ${isEsp32AnyRed ? 'text-rose-100' : 'text-slate-700'}`}>
-                        <div className="flex items-center justify-between">
-                          <span>Ngọn lửa IR:</span>
-                          <strong className={isEsp32AnyRed ? 'text-white font-black' : 'text-emerald-700'}>
-                            {esp32Record.fire ? '🚨 PHÁT HIỆN LỬA!' : 'An toàn (Không có lửa)'}
-                          </strong>
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span>Độ ẩm đất 1 (Ngưỡng ≥ 60%):</span>
-                            <strong className={isEsp32AnyRed ? 'text-white' : isEsp32Soil1Alert ? 'text-rose-600' : 'text-[#0A4393]'}>
-                              {esp32Record.soil1Percent}% (Raw: {esp32Record.soil1Raw}) {isEsp32Soil1Alert ? '🚨 BÁO ĐỘNG' : ''}
-                            </strong>
-                          </div>
-                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-0.5">
-                            <div
-                              className={`h-full transition-all duration-300 ${isEsp32Soil1Alert ? 'bg-rose-500' : 'bg-cyan-600'}`}
-                              style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil1Percent))}%` }}
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span>Độ ẩm đất 2 (Ngưỡng ≥ 60%):</span>
-                            <strong className={isEsp32AnyRed ? 'text-white' : isEsp32Soil2Alert ? 'text-rose-600' : 'text-[#0A4393]'}>
-                              {esp32Record.soil2Percent}% (Raw: {esp32Record.soil2Raw}) {isEsp32Soil2Alert ? '🚨 BÁO ĐỘNG' : ''}
-                            </strong>
-                          </div>
-                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-0.5">
-                            <div
-                              className={`h-full transition-all duration-300 ${isEsp32Soil2Alert ? 'bg-rose-500' : 'bg-cyan-600'}`}
-                              style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil2Percent))}%` }}
-                            />
-                          </div>
-                        </div>
-
-                        <div className={`text-[10px] ${isEsp32AnyRed ? 'text-rose-100' : 'text-slate-500'}`}>
-                          Cập nhật: {new Date(esp32Record.receivedAt).toLocaleTimeString('vi-VN')} ({esp32Record.deviceId})
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-1.5 text-[10.5px] text-slate-500">
-                        Đang chờ gói tin từ mạch <code>tram-thu-nghiem-01</code>...
-                      </div>
-                    )}
-                  </div>
                 </div>
 
                 {/* DÒNG FOOTER NHỊP TRUYỀN VỆ TINH */}
@@ -1272,6 +1237,7 @@ export const CommandCenterDashboard: React.FC = () => {
                 onUpdateData={(nextData) => setIotData(nextData, { broadcast: true })}
                 isOpen={true}
                 onToggle={() => setTelemetryTab('LIVE')}
+                esp32Record={esp32Record}
               />
             </div>
           )}
