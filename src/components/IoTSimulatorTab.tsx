@@ -34,25 +34,11 @@ import {
 
 export { DEFAULT_IOT_DATA, type IoTTelemetryData };
 
-export interface Esp32RecordView {
-  deviceId: string;
-  fire: boolean;
-  soil1Alert: boolean;
-  soil1Raw: number;
-  soil1Percent: number;
-  soil2Alert: boolean;
-  soil2Raw: number;
-  soil2Percent: number;
-  alertLevel: string;
-  receivedAt: string;
-}
-
 interface IoTSimulatorTabProps {
   currentData: IoTTelemetryData;
   onUpdateData: (newData: IoTTelemetryData) => void;
   isOpen: boolean;
   onToggle: () => void;
-  esp32Record?: Esp32RecordView | null;
 }
 
 export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
@@ -60,7 +46,6 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
   onUpdateData,
   isOpen,
   onToggle,
-  esp32Record,
 }) => {
   const {
     scenarioId,
@@ -71,7 +56,7 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
 
   const [formData, setFormData] = useState<IoTTelemetryData>(currentData);
   const [activeStation, setActiveStation] = useState<
-    'TK293' | 'HO_THUONG' | 'HO_HA' | 'HO_TRUNG_CHUYEN' | 'ESP32_FIELD'
+    'TK293' | 'HO_THUONG' | 'HO_HA' | 'HO_TRUNG_CHUYEN'
   >('HO_THUONG');
   const [apiResult, setApiResult] = useState<{ success: boolean; msg: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -623,12 +608,12 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
 
           {/* 4. Khối điều khiển thanh trượt chi tiết từng trạm */}
           <div className="p-3 rounded-xl bg-[#F4F8FD] border border-[#0A4393]/20 shadow-sm space-y-3">
-            {/* Thanh chọn 5 trạm (gồm Trạm Thực Địa ESP32) */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
+            {/* Thanh chọn 4 trạm */}
+            <div className="grid grid-cols-4 gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setActiveStation('TK293')}
-                className={`py-1.5 px-1 rounded-lg font-medium transition-all ${
+                className={`py-1.5 rounded-lg font-medium transition-all ${
                   activeStation === 'TK293'
                     ? 'bg-[#0A4393] text-white font-bold shadow-sm'
                     : 'bg-white text-[#0A4393] border border-[#0A4393]/25 hover:bg-[#E6F0FA]'
@@ -639,7 +624,7 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveStation('HO_THUONG')}
-                className={`py-1.5 px-1 rounded-lg font-medium transition-all ${
+                className={`py-1.5 rounded-lg font-medium transition-all ${
                   activeStation === 'HO_THUONG'
                     ? 'bg-[#0A4393] text-white font-bold shadow-sm'
                     : 'bg-white text-[#0A4393] border border-[#0A4393]/25 hover:bg-[#E6F0FA]'
@@ -650,7 +635,7 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveStation('HO_HA')}
-                className={`py-1.5 px-1 rounded-lg font-medium transition-all ${
+                className={`py-1.5 rounded-lg font-medium transition-all ${
                   activeStation === 'HO_HA'
                     ? 'bg-[#0A4393] text-white font-bold shadow-sm'
                     : 'bg-white text-[#0A4393] border border-[#0A4393]/25 hover:bg-[#E6F0FA]'
@@ -661,27 +646,13 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveStation('HO_TRUNG_CHUYEN')}
-                className={`py-1.5 px-1 rounded-lg font-medium transition-all ${
+                className={`py-1.5 rounded-lg font-medium transition-all ${
                   activeStation === 'HO_TRUNG_CHUYEN'
                     ? 'bg-[#0A4393] text-white font-bold shadow-sm'
                     : 'bg-white text-[#0A4393] border border-[#0A4393]/25 hover:bg-[#E6F0FA]'
                 }`}
               >
                 Hồ Cá
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveStation('ESP32_FIELD')}
-                className={`col-span-2 sm:col-span-1 py-1.5 px-1 rounded-lg font-medium transition-all flex items-center justify-center gap-1 ${
-                  activeStation === 'ESP32_FIELD'
-                    ? 'bg-emerald-600 text-white font-bold shadow-sm'
-                    : esp32Record && (esp32Record.fire || esp32Record.soil1Alert || esp32Record.soil2Alert || esp32Record.soil1Percent >= 60 || esp32Record.soil2Percent >= 60)
-                    ? 'bg-rose-600 text-white font-bold animate-pulse'
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-500/35 hover:bg-emerald-100'
-                }`}
-              >
-                <Cpu className="w-3 h-3 shrink-0" />
-                <span>ESP32</span>
               </button>
             </div>
 
@@ -1128,153 +1099,6 @@ export const IoTSimulatorTab: React.FC<IoTSimulatorTabProps> = ({
                       <option value="Tràn bờ">Bị vỡ / sạt lở</option>
                     </select>
                   </div>
-                </div>
-              )}
-
-              {activeStation === 'ESP32_FIELD' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                    <div className="flex items-center gap-2">
-                      <Cpu className="w-4 h-4 text-emerald-600" />
-                      <span className="font-bold text-[#0A4393] text-xs uppercase tracking-wide">
-                        Trạm Thực Địa ESP32 ({esp32Record?.deviceId || 'tram-thu-nghiem-01'})
-                      </span>
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        esp32Record
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : 'bg-slate-100 text-slate-500 border border-slate-200'
-                      }`}
-                    >
-                      {esp32Record
-                        ? `Đồng bộ HTTP 200 • ${new Date(esp32Record.receivedAt).toLocaleTimeString('vi-VN')}`
-                        : 'Đang chờ gói tin ESP32...'}
-                    </span>
-                  </div>
-
-                  {esp32Record ? (
-                    <div className="space-y-3">
-                      {/* Cảm biến 1: CHÁY RỪNG */}
-                      <div
-                        className={`p-3.5 rounded-xl border-2 transition-all ${
-                          esp32Record.fire
-                            ? 'emergency-flash border-rose-500 text-white shadow-md'
-                            : 'bg-emerald-50/70 border-emerald-300 text-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-xs font-black uppercase tracking-wide">
-                            🔥 CHÁY RỪNG (Cảm biến IR · G14)
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              esp32Record.fire
-                                ? 'bg-white text-rose-700'
-                                : 'bg-emerald-600 text-white'
-                            }`}
-                          >
-                            {esp32Record.fire ? '🚨 BÁO ĐỘNG ĐỎ!' : 'AN TOÀN'}
-                          </span>
-                        </div>
-                        <div className={`text-xs ${esp32Record.fire ? 'text-rose-100 font-semibold' : 'text-slate-600'}`}>
-                          {esp32Record.fire
-                            ? 'Phát hiện ngọn lửa thực tế! Đã đồng bộ bật báo động cháy tại Tiểu khu 293 trên bản đồ & toàn hệ thống.'
-                            : 'Không phát hiện ngọn lửa tại khu vực cảm biến.'}
-                        </div>
-                      </div>
-
-                      {/* Cảm biến 2: HỒ EA SÚP THƯỢNG (Dat1) */}
-                      {(() => {
-                        const s1Alert = esp32Record.soil1Alert || esp32Record.soil1Percent >= 60;
-                        return (
-                          <div
-                            className={`p-3.5 rounded-xl border-2 transition-all ${
-                              s1Alert
-                                ? 'emergency-flash border-rose-500 text-white shadow-md'
-                                : 'bg-sky-50/70 border-sky-300 text-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-black uppercase tracking-wide">
-                                🌊 HỒ EA SÚP THƯỢNG (Dat1 · G27/G34)
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  s1Alert ? 'bg-white text-rose-700' : 'bg-[#0A4393] text-white'
-                                }`}
-                              >
-                                {s1Alert ? '🚨 VƯỢT NGƯỠNG ≥ 60%' : 'ỔN ĐỊNH'}
-                              </span>
-                            </div>
-                            <div className="flex items-baseline justify-between mb-1.5">
-                              <span className="text-xl font-black font-mono">
-                                {esp32Record.soil1Percent}%
-                              </span>
-                              <span className={`text-[11px] font-mono ${s1Alert ? 'text-rose-100' : 'text-slate-500'}`}>
-                                Raw ADC: {esp32Record.soil1Raw} • Ngưỡng báo động: ≥ 60%
-                              </span>
-                            </div>
-                            <div className="w-full h-2.5 bg-slate-200/90 rounded-full overflow-hidden relative">
-                              <div
-                                className={`h-full transition-all duration-300 ${
-                                  s1Alert ? 'bg-white' : 'bg-[#0A4393]'
-                                }`}
-                                style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil1Percent))}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* Cảm biến 3: HỒ EA SÚP HẠ (Dat2) */}
-                      {(() => {
-                        const s2Alert = esp32Record.soil2Alert || esp32Record.soil2Percent >= 60;
-                        return (
-                          <div
-                            className={`p-3.5 rounded-xl border-2 transition-all ${
-                              s2Alert
-                                ? 'emergency-flash border-rose-500 text-white shadow-md'
-                                : 'bg-cyan-50/70 border-cyan-300 text-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-black uppercase tracking-wide">
-                                💧 HỒ EA SÚP HẠ (Dat2 · G32/G35)
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  s2Alert ? 'bg-white text-rose-700' : 'bg-cyan-700 text-white'
-                                }`}
-                              >
-                                {s2Alert ? '🚨 VƯỢT NGƯỠNG ≥ 60%' : 'ỔN ĐỊNH'}
-                              </span>
-                            </div>
-                            <div className="flex items-baseline justify-between mb-1.5">
-                              <span className="text-xl font-black font-mono">
-                                {esp32Record.soil2Percent}%
-                              </span>
-                              <span className={`text-[11px] font-mono ${s2Alert ? 'text-rose-100' : 'text-slate-500'}`}>
-                                Raw ADC: {esp32Record.soil2Raw} • Ngưỡng báo động: ≥ 60%
-                              </span>
-                            </div>
-                            <div className="w-full h-2.5 bg-slate-200/90 rounded-full overflow-hidden relative">
-                              <div
-                                className={`h-full transition-all duration-300 ${
-                                  s2Alert ? 'bg-white' : 'bg-cyan-600'
-                                }`}
-                                style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil2Percent))}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  ) : (
-                    <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-slate-500 text-xs">
-                      Đang chờ gói tin HTTP 200 từ mạch ESP32 (<code>tram-thu-nghiem-01</code>)...
-                    </div>
-                  )}
                 </div>
               )}
             </div>
