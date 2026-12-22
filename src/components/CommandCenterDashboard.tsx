@@ -341,7 +341,11 @@ export const CommandCenterDashboard: React.FC = () => {
     iotData.hoTrungChuyen.dykeStatus === 'Tràn bờ';
 
   const isEsp32FireRed = Boolean(esp32Record?.fire);
-  const isAnyRedAlert = isTk293Red || isHoThuongRed || isHoHaRed || isHoTrungChuyenRed || isEsp32FireRed;
+  const isEsp32Soil1Alert = Boolean(esp32Record && (esp32Record.soil1Alert || esp32Record.soil1Percent >= 60));
+  const isEsp32Soil2Alert = Boolean(esp32Record && (esp32Record.soil2Alert || esp32Record.soil2Percent >= 60));
+  const isEsp32SoilAlert = isEsp32Soil1Alert || isEsp32Soil2Alert;
+  const isEsp32AnyRed = isEsp32FireRed || isEsp32SoilAlert;
+  const isAnyRedAlert = isTk293Red || isHoThuongRed || isHoHaRed || isHoTrungChuyenRed || isEsp32AnyRed;
   const isAnyAlertActive =
     isAnyRedAlert ||
     isHoThuongYellow ||
@@ -504,6 +508,32 @@ export const CommandCenterDashboard: React.FC = () => {
             </div>
           </button>
         </div>
+
+        {/* Dải Đồng Bộ Trực Tiếp ESP32 <-> WebApp (Luôn hiển thị rõ ràng) */}
+        <div className="max-w-7xl mx-auto mt-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+          <div className="flex items-center gap-1.5">
+            <span className={`inline-block w-2 h-2 rounded-full ${esp32Record ? (isEsp32AnyRed ? 'bg-rose-600 animate-ping' : 'bg-emerald-500') : 'bg-slate-400'}`} />
+            <span className="font-bold text-[#0A4393]">
+              ĐỒNG BỘ ESP32 ({esp32Record?.deviceId || 'tram-thu-nghiem-01'}):
+            </span>
+            {esp32Record ? (
+              <span className="text-slate-700">
+                🔥 Lửa: <strong className={isEsp32FireRed ? 'text-rose-600' : 'text-emerald-700'}>{esp32Record.fire ? '1 (CHÁY!)' : '0 (An toàn)'}</strong>
+                {' • '}
+                💧 Đất 1: <strong className={isEsp32Soil1Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil1Percent}%{isEsp32Soil1Alert ? ' 🚨 >=60%' : ''}</strong>
+                {' • '}
+                💧 Đất 2: <strong className={isEsp32Soil2Alert ? 'text-rose-600' : 'text-[#0A4393]'}>{esp32Record.soil2Percent}%{isEsp32Soil2Alert ? ' 🚨 >=60%' : ''}</strong>
+              </span>
+            ) : (
+              <span className="text-slate-500">Đang chờ gói tin HTTP 200 từ mạch ESP32...</span>
+            )}
+          </div>
+          {esp32Record && (
+            <span className="text-[10px] text-slate-500">
+              Cập nhật: {new Date(esp32Record.receivedAt).toLocaleTimeString('vi-VN')}
+            </span>
+          )}
+        </div>
       </header>
 
       {/* 2.05 Thanh Cảnh Báo Khẩn Cấp & Nút TẮT CẢNH BÁO Toàn Cục */}
@@ -521,6 +551,8 @@ export const CommandCenterDashboard: React.FC = () => {
                 ? `PHÁT HIỆN ${iotData.hoHa.illegalCages} LỒNG BÈ TẠI HỒ HẠ`
                 : isEsp32FireRed
                 ? `PHÁT HIỆN LỬA THỰC TẾ TẠI TRẠM ESP32 (${esp32Record?.deviceId || 'tram-thu-nghiem-01'})`
+                : isEsp32SoilAlert
+                ? `ĐỘ ẨM ĐẤT TRẠM ESP32 ĐẠT NGƯỠNG BÁO ĐỘNG >= 60% (Đất 1: ${esp32Record?.soil1Percent ?? 0}% • Đất 2: ${esp32Record?.soil2Percent ?? 0}%)`
                 : `KỊCH BẢN ${hydraulicModel.code} - ${hydraulicModel.affectedVillages.length} THÔN BỊ ẢNH HƯỞNG`}
             </span>
           </div>
@@ -1148,48 +1180,67 @@ export const CommandCenterDashboard: React.FC = () => {
                   {/* Trạm 5: Trạm Cảm Biến Thực Địa ESP32 (tram-thu-nghiem-01) */}
                   <div
                     className={`p-2.5 rounded-lg border transition-all duration-300 ${
-                      isEsp32FireRed
+                      isEsp32AnyRed
                         ? 'emergency-flash text-white'
                         : 'bg-emerald-50/70 border-emerald-500/30 hover:border-emerald-500/50'
                     }`}
                   >
-                    <div className={`flex items-center justify-between font-bold ${isEsp32FireRed ? 'text-white' : 'text-emerald-800'}`}>
+                    <div className={`flex items-center justify-between font-bold ${isEsp32AnyRed ? 'text-white' : 'text-emerald-800'}`}>
                       <span className="flex items-center gap-1.5">
-                        <Cpu className={`w-3.5 h-3.5 ${isEsp32FireRed ? 'text-white siren-wobble' : 'text-emerald-600'}`} />
+                        <Cpu className={`w-3.5 h-3.5 ${isEsp32AnyRed ? 'text-white siren-wobble' : 'text-emerald-600'}`} />
                         <span>Trạm Thực Địa ESP32</span>
                       </span>
                       <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                         esp32Record
-                          ? isEsp32FireRed
+                          ? isEsp32AnyRed
                             ? 'bg-white/20 text-white'
                             : 'bg-emerald-100 text-emerald-700'
                           : 'bg-slate-200 text-slate-600'
                       }`}>
-                        {esp32Record ? 'Dữ liệu thật' : 'Chờ ESP32'}
+                        {esp32Record ? (isEsp32AnyRed ? 'BÁO ĐỘNG THẬT!' : 'Đồng bộ HTTP 200') : 'Chờ ESP32'}
                       </span>
                     </div>
 
                     {esp32Record ? (
-                      <div className={`mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] ${isEsp32FireRed ? 'text-rose-100' : 'text-slate-700'}`}>
-                        <div className="col-span-2 flex items-center justify-between">
+                      <div className={`mt-1.5 space-y-1.5 text-[11px] ${isEsp32AnyRed ? 'text-rose-100' : 'text-slate-700'}`}>
+                        <div className="flex items-center justify-between">
                           <span>Ngọn lửa IR:</span>
-                          <strong className={isEsp32FireRed ? 'text-white font-black' : 'text-emerald-700'}>
+                          <strong className={isEsp32AnyRed ? 'text-white font-black' : 'text-emerald-700'}>
                             {esp32Record.fire ? '🚨 PHÁT HIỆN LỬA!' : 'An toàn (Không có lửa)'}
                           </strong>
                         </div>
+
                         <div>
-                          Độ ẩm đất 1:{' '}
-                          <strong className={isEsp32FireRed ? 'text-white' : 'text-[#0A4393]'}>
-                            {esp32Record.soil1Percent}% {esp32Record.soil1Alert ? '(Ngưỡng)' : ''}
-                          </strong>
+                          <div className="flex items-center justify-between">
+                            <span>Độ ẩm đất 1 (Ngưỡng ≥ 60%):</span>
+                            <strong className={isEsp32AnyRed ? 'text-white' : isEsp32Soil1Alert ? 'text-rose-600' : 'text-[#0A4393]'}>
+                              {esp32Record.soil1Percent}% (Raw: {esp32Record.soil1Raw}) {isEsp32Soil1Alert ? '🚨 BÁO ĐỘNG' : ''}
+                            </strong>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-0.5">
+                            <div
+                              className={`h-full transition-all duration-300 ${isEsp32Soil1Alert ? 'bg-rose-500' : 'bg-cyan-600'}`}
+                              style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil1Percent))}%` }}
+                            />
+                          </div>
                         </div>
+
                         <div>
-                          Độ ẩm đất 2:{' '}
-                          <strong className={isEsp32FireRed ? 'text-white' : 'text-[#0A4393]'}>
-                            {esp32Record.soil2Percent}% {esp32Record.soil2Alert ? '(Ngưỡng)' : ''}
-                          </strong>
+                          <div className="flex items-center justify-between">
+                            <span>Độ ẩm đất 2 (Ngưỡng ≥ 60%):</span>
+                            <strong className={isEsp32AnyRed ? 'text-white' : isEsp32Soil2Alert ? 'text-rose-600' : 'text-[#0A4393]'}>
+                              {esp32Record.soil2Percent}% (Raw: {esp32Record.soil2Raw}) {isEsp32Soil2Alert ? '🚨 BÁO ĐỘNG' : ''}
+                            </strong>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-0.5">
+                            <div
+                              className={`h-full transition-all duration-300 ${isEsp32Soil2Alert ? 'bg-rose-500' : 'bg-cyan-600'}`}
+                              style={{ width: `${Math.min(100, Math.max(0, esp32Record.soil2Percent))}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className={`col-span-2 text-[10px] ${isEsp32FireRed ? 'text-rose-100' : 'text-slate-500'}`}>
+
+                        <div className={`text-[10px] ${isEsp32AnyRed ? 'text-rose-100' : 'text-slate-500'}`}>
                           Cập nhật: {new Date(esp32Record.receivedAt).toLocaleTimeString('vi-VN')} ({esp32Record.deviceId})
                         </div>
                       </div>

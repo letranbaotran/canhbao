@@ -42,12 +42,12 @@ export async function POST(req: NextRequest) {
         : 'tram-thu-nghiem-01';
 
     const fire = Boolean(body.fire);
-    const soil1Alert = Boolean(body.soil1Alert);
     const soil1Raw = Number(body.soil1Raw ?? 0);
     const soil1Percent = Number(body.soil1Percent ?? 0);
-    const soil2Alert = Boolean(body.soil2Alert);
     const soil2Raw = Number(body.soil2Raw ?? 0);
     const soil2Percent = Number(body.soil2Percent ?? 0);
+    const soil1Alert = Boolean(body.soil1Alert) || (Number.isFinite(soil1Percent) && soil1Percent >= 60);
+    const soil2Alert = Boolean(body.soil2Alert) || (Number.isFinite(soil2Percent) && soil2Percent >= 60);
 
     const alertLevel: Esp32IngestRecord['alertLevel'] = fire
       ? 'FIRE_EMERGENCY'
