@@ -274,9 +274,6 @@ export const PublicPortalView: React.FC = () => {
       <header className="bg-[#0A4393] text-white px-3 sm:px-6 py-3 shadow-md">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-200 truncate">
-              UBND &amp; UBMTTQ XÃ EA SÚP · ĐẮK LẮK
-            </div>
             <h1 className="text-sm sm:text-base font-black tracking-tight truncate">
               Cổng Cảnh Báo Thiên Tai Cộng Đồng
             </h1>
