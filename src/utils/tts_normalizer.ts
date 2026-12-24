@@ -2,6 +2,8 @@
  * BẢNG TỪ ĐIỂN CHUẨN HÓA VIẾT TẮT HÀNH CHÍNH & KỸ THUẬT EA SÚP
  */
 const ABBREVIATION_MAP: [RegExp, string][] = [
+  [/\bBCH\s+PCTT\s*&\s*TKCN\b/g, 'Ban Chỉ huy Phòng chống thiên tai và Tìm kiếm cứu nạn'],
+  [/\bBCH\b/g, 'Ban Chỉ huy'],
   [/\bUBMTTQ\b/g, 'Ủy ban Mặt trận Tổ quốc'],
   [/\bUBND\b/g, 'Ủy ban nhân dân'],
   [/\bHĐND\b/g, 'Hội đồng nhân dân'],

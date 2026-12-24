@@ -162,3 +162,15 @@ docker compose exec web npx ts-node prisma/seed.ts
 | REST APIs (`summary`, `zones.geojson`, `ensemble`, `alerts`, `csv`) | **DONE** | `src/app/api/dashboard/summary`, `map/zones.geojson`, `weather/ensemble`, `alerts/history`, `export/csv` |
 | Kiểm thử Unit Test & Production Build | **DONE** | `tests/unit/postgis_ingest_cron.test.ts` |
 
+---
+
+## 7. CHẾ ĐỘ CÔNG KHAI (`/`), TRỰC BAN (`/truc-ban`), WEBGIS & HYBRID TTS AI
+
+### 7.1. Giao diện 2 Chế độ
+- **Chế độ Công khai (`/`, `src/components/PublicPortalView.tsx`)**: Mobile-first (`320px–768px`, không tràn ngang), gồm 4 khối: Thẻ trạng thái 3 cấp (`THEO_DOI` / `CANH_BAO` / `KHAN_CAP`) kèm xu hướng, Loa truyền thanh số AI giọng An Nhiên (`1X/1.25X/1.5X/2X`), Tra cứu nhanh 20 thôn buôn (Bottom Sheet), và Dải miễn trừ trách nhiệm phân biệt `Số đo thực tế` vs `Dự báo mô hình mở`.
+- **Chế độ Trực ban (`/truc-ban`, `src/components/DutyCommandCenter.tsx`)**: Yêu cầu đăng nhập (`ADMIN`/`MANAGER`), tích hợp Bản đồ WebGIS đa lớp, Biểu đồ tổ hợp mưa 16 mô hình Open-Meteo, Bảng giám sát IoT thời gian thực, Tab *Phòng tính nhanh thủy lực* (Manning & GEV/Gumbel kèm biểu đồ độ nhạy, nguồn trích dẫn và giới hạn vật lý), Xuất CSV và In báo cáo trắng đen (`@media print`).
+
+### 7.2. WebGIS & Hybrid TTS
+- **WebGIS (`src/components/WebGISMap.tsx`)**: Nạp GeoJSON trực tiếp từ `/api/map/zones.geojson`, Geolocation API tính khoảng cách (km) tới điểm cháy TK-293 / vùng ngập hạ du, công tắc Himawari-9 & NASA FIRMS, Zoom-level Offset tránh chồng lấn nhãn Hồ Hạ & Hồ Trung Chuyển, hiển thị trang trọng `Quần đảo Hoàng Sa (Việt Nam)` và `Quần đảo Trường Sa (Việt Nam)`.
+- **Hybrid TTS (`src/services/ttsService.ts`, `src/utils/tts_normalizer.ts`)**: Cache theo `content_hash`, ưu tiên Vbee AIVoice (`VBEE_APP_ID`, `VBEE_ACCESS_TOKEN`, `VBEE_VOICE_CODE`), tải MP3 lưu vĩnh viễn tại `/app/storage/tts/{id}.mp3` & `public/storage/tts/{id}.mp3`, dự phòng `edge-tts` (`vi-VN-HoaiMyNeural`, `rate='-5%'`), chuẩn hóa `UBND`, `UBMTTQ`, `BCH PCTT&TKCN`, `Đắk Lắk`.
+

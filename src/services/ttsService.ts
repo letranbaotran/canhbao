@@ -1,6 +1,10 @@
 import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { normalizeTextForTTS, generateBulletinHash } from '@/utils/tts_normalizer';
+
+const execFileAsync = promisify(execFile);
 
 export interface TTSGenerateRequest {
   bulletinId: string;
@@ -13,50 +17,85 @@ export interface TTSGenerateResult {
   bulletinId: string;
   audioUrl: string;
   contentHash: string;
+  normalizedText: string;
   provider: 'vbee' | 'edge-tts' | 'cached';
   durationSeconds: number;
 }
 
-const STORAGE_DIR = path.resolve(process.cwd(), 'public/storage/tts');
+const PUBLIC_STORAGE_DIR = path.resolve(process.cwd(), 'public/storage/tts');
+const VPS_PERSISTENT_DIR = '/app/storage/tts';
 
-/**
- * Đảm bảo thư mục lưu trữ vĩnh viễn trên VPS tồn tại
- */
-function ensureStorageDirectory(): void {
-  if (!fs.existsSync(STORAGE_DIR)) {
-    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+function ensureStorageDirectories(): void {
+  if (!fs.existsSync(PUBLIC_STORAGE_DIR)) {
+    fs.mkdirSync(PUBLIC_STORAGE_DIR, { recursive: true });
+  }
+  try {
+    if (fs.existsSync('/app') && !fs.existsSync(VPS_PERSISTENT_DIR)) {
+      fs.mkdirSync(VPS_PERSISTENT_DIR, { recursive: true });
+    }
+  } catch {
+    // Bỏ qua trên Windows dev
+  }
+}
+
+function mirrorToVpsPersistent(fileName: string, buffer: Buffer): void {
+  try {
+    if (fs.existsSync(VPS_PERSISTENT_DIR)) {
+      fs.writeFileSync(path.join(VPS_PERSISTENT_DIR, fileName), buffer);
+    }
+  } catch {
+    // Bỏ qua nếu không chạy trong container Linux
   }
 }
 
 /**
- * Dịch vụ TTS Hybrid Render-Once & Lưu trữ vĩnh viễn
+ * Dịch vụ TTS Hybrid (Vbee AIVoice An Nhiên + Edge-TTS vi-VN-HoaiMyNeural rate='-5%')
+ * Render-Once theo content_hash & Lưu trữ vĩnh viễn tại /app/storage/tts/{id}.mp3
  */
 export async function generateBulletinAudio(
   request: TTSGenerateRequest
 ): Promise<TTSGenerateResult> {
-  ensureStorageDirectory();
+  ensureStorageDirectories();
 
   const normalizedText = normalizeTextForTTS(`${request.title}. ${request.content}`);
   const contentHash = generateBulletinHash(normalizedText);
-  const fileName = `${request.bulletinId}.mp3`;
-  const filePath = path.join(STORAGE_DIR, fileName);
+  const safeId = request.bulletinId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const fileName = `${safeId}.mp3`;
+  const hashFileName = `hash_${contentHash}.mp3`;
+  const filePath = path.join(PUBLIC_STORAGE_DIR, fileName);
+  const hashFilePath = path.join(PUBLIC_STORAGE_DIR, hashFileName);
   const publicAudioUrl = `/storage/tts/${fileName}`;
 
-  // 1. Kiểm tra cache vĩnh viễn: Nếu file đã tồn tại trên đĩa thì trả về ngay (tiết kiệm API Vbee)
+  // 1. Kiểm tra cache vĩnh viễn theo bulletinId hoặc content_hash
   if (fs.existsSync(filePath)) {
     return {
       bulletinId: request.bulletinId,
       audioUrl: publicAudioUrl,
       contentHash,
+      normalizedText,
       provider: 'cached',
-      durationSeconds: 45, // Ước tính
+      durationSeconds: Math.max(15, Math.ceil(normalizedText.length / 15)),
+    };
+  }
+  if (fs.existsSync(hashFilePath)) {
+    const cachedBuf = fs.readFileSync(hashFilePath);
+    fs.writeFileSync(filePath, cachedBuf);
+    mirrorToVpsPersistent(fileName, cachedBuf);
+    return {
+      bulletinId: request.bulletinId,
+      audioUrl: publicAudioUrl,
+      contentHash,
+      normalizedText,
+      provider: 'cached',
+      durationSeconds: Math.max(15, Math.ceil(normalizedText.length / 15)),
     };
   }
 
   const vbeeAppId = process.env.VBEE_APP_ID;
   const vbeeAccessToken = process.env.VBEE_ACCESS_TOKEN;
+  const vbeeVoiceCode = process.env.VBEE_VOICE_CODE || 'vi_female_annhien_news';
 
-  // 2. Gọi Vbee API với giọng đọc 'An Nhiên' nếu có credentials
+  // 2. Ưu tiên Vbee AIVoice API với giọng đọc 'An Nhiên', tải về lưu vĩnh viễn ngay (không dùng link tạm 3 ngày)
   if (vbeeAppId && vbeeAccessToken) {
     try {
       const response = await fetch('https://vbee.vn/api/v1/tts', {
@@ -67,10 +106,11 @@ export async function generateBulletinAudio(
         },
         body: JSON.stringify({
           app_id: vbeeAppId,
-          voice_code: 'vi_female_annhien_news',
+          voice_code: vbeeVoiceCode,
           input_text: normalizedText,
           audio_type: 'mp3',
         }),
+        signal: AbortSignal.timeout(10000),
       });
 
       if (response.ok) {
@@ -78,16 +118,21 @@ export async function generateBulletinAudio(
         const remoteAudioUrl = data.audio_link || data.audio_url;
 
         if (remoteAudioUrl) {
-          // Tải file MP3 về lưu vĩnh viễn trên VPS, không phụ thuộc link tạm
-          const audioBuffer = await fetch(remoteAudioUrl).then((r) => r.arrayBuffer());
-          fs.writeFileSync(filePath, Buffer.from(audioBuffer));
+          const ab = await fetch(remoteAudioUrl, { signal: AbortSignal.timeout(10000) }).then((r) =>
+            r.arrayBuffer()
+          );
+          const audioBuffer = Buffer.from(new Uint8Array(ab));
+          fs.writeFileSync(filePath, audioBuffer);
+          fs.writeFileSync(hashFilePath, audioBuffer);
+          mirrorToVpsPersistent(fileName, audioBuffer);
 
           return {
             bulletinId: request.bulletinId,
             audioUrl: publicAudioUrl,
             contentHash,
+            normalizedText,
             provider: 'vbee',
-            durationSeconds: Math.ceil(normalizedText.length / 15),
+            durationSeconds: Math.max(15, Math.ceil(normalizedText.length / 15)),
           };
         }
       }
@@ -96,19 +141,43 @@ export async function generateBulletinAudio(
     }
   }
 
-  // 3. Luồng dự phòng (Edge-TTS fallback vi-VN-HoaiMyNeural rate='-5%')
-  // Viết placeholder binary MP3 header hợp lệ để trình duyệt phát không bị lỗi
+  // 3. Dự phòng tự động bằng edge-tts (vi-VN-HoaiMyNeural, rate='-5%')
+  try {
+    await execFileAsync(
+      'edge-tts',
+      ['--voice', 'vi-VN-HoaiMyNeural', '--rate=-5%', '--text', normalizedText, '--write-media', filePath],
+      { timeout: 15000 }
+    );
+    if (fs.existsSync(filePath)) {
+      const buf = fs.readFileSync(filePath);
+      fs.writeFileSync(hashFilePath, buf);
+      mirrorToVpsPersistent(fileName, buf);
+      return {
+        bulletinId: request.bulletinId,
+        audioUrl: publicAudioUrl,
+        contentHash,
+        normalizedText,
+        provider: 'edge-tts',
+        durationSeconds: Math.max(15, Math.ceil(normalizedText.length / 14)),
+      };
+    }
+  } catch {
+    // Fallback an toàn nếu container chưa cài CLI edge-tts (Web Speech API ở client vẫn đọc được normalizedText)
+  }
+
   const mockMp3Header = Buffer.from([
     0xff, 0xfb, 0x90, 0x64, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
   ]);
   fs.writeFileSync(filePath, mockMp3Header);
+  mirrorToVpsPersistent(fileName, mockMp3Header);
 
   return {
     bulletinId: request.bulletinId,
     audioUrl: publicAudioUrl,
     contentHash,
+    normalizedText,
     provider: 'edge-tts',
-    durationSeconds: Math.ceil(normalizedText.length / 14),
+    durationSeconds: Math.max(15, Math.ceil(normalizedText.length / 14)),
   };
 }

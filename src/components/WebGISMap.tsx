@@ -763,6 +763,40 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
   const villageSidebarRef = useRef<HTMLDivElement | null>(null);
   const villageSpecificFileInputRef = useRef<HTMLInputElement | null>(null);
   const [targetUploadVillage, setTargetUploadVillage] = useState<string | null>(null);
+  const [showHimawariCloud, setShowHimawariCloud] = useState<boolean>(false);
+  const himawariOverlayRef = useRef<any>(null);
+  const zonesGeoJsonLayerRef = useRef<any>(null);
+
+  const toggleHimawariCloudLayer = async () => {
+    const map = leafletMapRef.current;
+    const next = !showHimawariCloud;
+    setShowHimawariCloud(next);
+    if (!map) return;
+    const L = await import('leaflet');
+    if (next) {
+      if (!himawariOverlayRef.current) {
+        const slotMs = Math.floor((Date.now() - 20 * 60_000) / (10 * 60_000)) * (10 * 60_000);
+        const d = new Date(slotMs);
+        const yyyy = d.getUTCFullYear();
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        const hh = String(d.getUTCHours()).padStart(2, '0');
+        const mi = String(d.getUTCMinutes()).padStart(2, '0');
+        const url = `https://himawari8-dl.nict.go.jp/himawari8/img/INFRARED_FULL/1d/550/${yyyy}/${mm}/${dd}/${hh}${mi}00_0_0.png`;
+        himawariOverlayRef.current = L.imageOverlay(
+          url,
+          [
+            [11.5, 106.0],
+            [14.5, 109.5],
+          ],
+          { opacity: 0.48, interactive: false }
+        );
+      }
+      himawariOverlayRef.current.addTo(map);
+    } else if (himawariOverlayRef.current && map.hasLayer(himawariOverlayRef.current)) {
+      map.removeLayer(himawariOverlayRef.current);
+    }
+  };
 
   // Thanh thông tin hiển thị dưới cùng của khung bản đồ khi chọn thôn buôn
   const [selectedVillageBottomInfo, setSelectedVillageBottomInfo] = useState<{
@@ -1918,8 +1952,8 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
           </div>
         `);
 
-      // 4. Hồ Trung Chuyển (Góc phần tư Tây-Bắc 'NW' - mở lên trên-trái về phía Thôn Đoàn Kết)
-      L.marker([13.0708, 107.8805], {
+      // 4. Hồ Trung Chuyển (Góc phần tư Tây-Bắc 'NW' - tách biệt khỏi Hồ Hạ, ẩn bớt khi zoom < 12 để tránh chồng lấn)
+      const hoTrungChuyenMarker = L.marker([13.0708, 107.8805], {
         icon: createPillMarker('rgba(14, 116, 144, 0.95)', '#67e8f9', 'Hồ Trung Chuyển', '🐟', 'NW'),
       })
         .addTo(markersGroup)
@@ -1930,6 +1964,56 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
             <p style="margin:0 0 4px 0; line-height:1.4;">Hồ điều tiết nguồn nước và vùng nuôi thủy sản thâm canh. Cảm biến IoT giám sát Oxy hòa tan DO (6.8 mg/L) và pH (7.4).</p>
           </div>
         `);
+
+      // Zoom-level Offset / Ẩn nhãn Hồ Trung Chuyển khi zoom < 12 để không chồng lấn Hồ Ea Súp Hạ
+      const syncZoomOverlap = () => {
+        const z = map.getZoom();
+        hoTrungChuyenMarker.setOpacity(z < 12 ? 0.15 : 1);
+      };
+      map.on('zoomend', syncZoomOverlap);
+      syncZoomOverlap();
+
+      // 4.5 Nhãn Chủ quyền Biển Đảo thiêng liêng trên mọi lớp bản đồ nền
+      const createSovereigntyMarker = (lat: number, lon: number, label: string) =>
+        L.marker([lat, lon], {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'vn-sovereignty-label',
+            html: `<div style="background:rgba(153,27,27,0.92); color:#fef08a; border:1px solid #facc15; padding:3px 8px; border-radius:6px; font-weight:800; font-size:11px; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.45);">🇻🇳 ${label}</div>`,
+            iconSize: [180, 24],
+            iconAnchor: [90, 12],
+          }),
+        }).addTo(map);
+      createSovereigntyMarker(16.5, 112.0, 'Quần đảo Hoàng Sa (Việt Nam)');
+      createSovereigntyMarker(10.0, 114.5, 'Quần đảo Trường Sa (Việt Nam)');
+
+      // 4.6 Nạp ranh giới 20 thôn, buôn & tiểu khu từ /api/map/zones.geojson (không phụ thuộc .kmz)
+      fetch('/api/map/zones.geojson')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fc) => {
+          if (!fc || !Array.isArray(fc.features) || fc.features.length === 0) return;
+          const geoLayer = L.geoJSON(fc, {
+            style: (feature: any) => {
+              const isForest = feature?.properties?.zoneType === 'TIỂU_KHU';
+              return {
+                color: isForest ? '#16a34a' : '#38bdf8',
+                weight: isForest ? 2 : 1.4,
+                dashArray: isForest ? '4 4' : undefined,
+                fillColor: isForest ? '#22c55e' : '#0ea5e9',
+                fillOpacity: 0.08,
+              };
+            },
+            onEachFeature: (feature: any, layer: any) => {
+              const p = feature?.properties || {};
+              layer.bindTooltip(
+                `${p.name || 'Khu vực'} (+${p.avgElevationM ?? '--'}m)`,
+                { sticky: true, direction: 'top' }
+              );
+            },
+          }).addTo(map);
+          zonesGeoJsonLayerRef.current = geoLayer;
+        })
+        .catch(() => {});
 
       // 5. Vùng đệm 5km
       const bufferCircle = L.circle([13.045, 107.905], {
@@ -2574,8 +2658,21 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
           </div>
         `);
       } else {
+        const toRad = (deg: number) => (deg * Math.PI) / 180;
+        const calcHaversineKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+          const R = 6371;
+          const dLat = toRad(lat2 - lat1);
+          const dLon = toRad(lon2 - lon1);
+          const a =
+            Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+          return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        };
+        const distFireKm = calcHaversineKm(lat, lng, 12.982216, 107.886961).toFixed(2);
+        const distFloodKm = calcHaversineKm(lat, lng, 13.069298, 107.881527).toFixed(2);
+
         marker.bindPopup(`
-          <div style="font-family:sans-serif; font-size:12px; padding:3px; max-width:240px; color:#0f172a;">
+          <div style="font-family:sans-serif; font-size:12px; padding:3px; max-width:255px; color:#0f172a;">
             <div style="background:#0A4393; color:#ffffff; padding:4px 8px; border-radius:6px; font-weight:800; font-size:11.5px; margin-bottom:5px; text-align:center;">
               📍 VỊ TRÍ GPS ĐANG ĐỨNG
             </div>
@@ -2584,9 +2681,11 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
               <div>• Kinh độ: <strong>${lng.toFixed(6)}°Đ</strong></div>
               ${
                 accuracyMeters
-                  ? `<div>• Độ chính xác: <strong>±${Math.round(accuracyMeters)}m</strong></div>`
+                  ? `<div>• Sai số GPS: <strong>±${Math.round(accuracyMeters)}m</strong></div>`
                   : ''
               }
+              <div>• Cách điểm cháy TK-293: <strong>${distFireKm} km</strong></div>
+              <div>• Cách vùng ngập hạ du: <strong>${distFloodKm} km</strong></div>
             </div>
           </div>
         `);
@@ -4172,10 +4271,34 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
           </div>
         </div>
 
-        {/* NASA GIBS Layer Selector: Thu gọn trên điện thoại để trọn 2 nút nằm trên 1 hàng */}
-        <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 sm:flex-initial justify-end">
-          <span className="text-white font-bold flex items-center gap-1 text-[11px] sm:text-xs whitespace-nowrap shrink-0">
-            <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
+        {/* Công tắc nhanh Himawari-9 + NASA FIRMS + Lớp Vệ Tinh */}
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 sm:flex-initial justify-end flex-wrap">
+          <button
+            type="button"
+            onClick={toggleHimawariCloudLayer}
+            className={`px-1.5 py-0.5 sm:py-1 rounded text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              showHimawariCloud
+                ? 'bg-sky-300 text-[#0A4393] shadow-sm'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+            title="Bật/tắt lớp mây đối lưu Himawari-9"
+          >
+            ☁️ Himawari-9
+          </button>
+          <button
+            type="button"
+            onClick={() => handleGibsChange(selectedGibsLayer === 'THERMAL_ANOMALIES' ? 'TRUE_COLOR' : 'THERMAL_ANOMALIES')}
+            className={`px-1.5 py-0.5 sm:py-1 rounded text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              selectedGibsLayer === 'THERMAL_ANOMALIES'
+                ? 'bg-orange-400 text-slate-950 shadow-sm'
+                : 'bg-white/15 text-white hover:bg-white/25'
+            }`}
+            title="Bật/tắt điểm ảnh nhiệt NASA FIRMS"
+          >
+            🔥 FIRMS
+          </button>
+          <span className="text-white font-bold hidden md:flex items-center gap-1 text-xs whitespace-nowrap shrink-0">
+            <Layers className="w-3.5 h-3.5 text-white shrink-0" />
             <span>Lớp Vệ Tinh:</span>
           </span>
           <select
@@ -4193,10 +4316,10 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
         </div>
       </div>
 
-      {/* 2. Thanh Trạng Thái Phân Tích Điểm Ảnh Nhiệt: Hiển thị đầy đủ số điểm nhiệt + Tên Tiểu khu + Hiệu ứng chữ chạy ngang mượt mà (CSS Marquee / News Ticker, tuyệt đối không cắt chữ '...') */}
-      <div className="z-10 bg-white border-b border-[#0A4393]/20 px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+      {/* 2. Thanh Trạng Thái Phân Tích Điểm Ảnh Nhiệt: Hiển thị đầy đủ số điểm nhiệt + Tên Tiểu khu (không cắt chữ) */}
+      <div className="z-10 bg-white border-b border-[#0A4393]/20 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         {/* Nhóm Chữ bên trái: Title + Badge cố định đầy đủ số điểm nhiệt kèm tên tiểu khu + News Ticker mượt mà */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <span className="font-bold text-[#0A4393] flex items-center gap-1 shrink-0 whitespace-nowrap">
             <Activity className="w-3.5 h-3.5 text-[#0A4393] animate-pulse shrink-0" />
             <span>{activeMeta.title}</span>

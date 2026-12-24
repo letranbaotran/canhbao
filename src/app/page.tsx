@@ -1,5 +1,5 @@
-import { CommandCenterDashboard } from '@/components/CommandCenterDashboard';
+import { PublicPortalView } from '@/components/PublicPortalView';
 
 export default function HomePage() {
-  return <CommandCenterDashboard />;
+  return <PublicPortalView />;
 }
