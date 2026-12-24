@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import {
   Home,
   MapPin,
@@ -768,6 +769,26 @@ export const SovereigntyBanner: React.FC = () => {
 
                             <div className="border-t border-slate-100 my-1" />
 
+                            <Link
+                              href="/cong-khai"
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition-colors border border-emerald-200"
+                            >
+                              <Home className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>Trang Công Khai</span>
+                            </Link>
+
+                            <Link
+                              href="/truc-ban"
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0A4393] bg-blue-50 hover:bg-blue-100 transition-colors border border-blue-200"
+                            >
+                              <Satellite className="w-4 h-4 text-[#0A4393] shrink-0" />
+                              <span>Trang Trực Ban</span>
+                            </Link>
+
+                            <div className="border-t border-slate-100 my-1" />
+
                             <button
                               type="button"
                               onClick={() => {
@@ -891,6 +912,23 @@ export const SovereigntyBanner: React.FC = () => {
                 <PhoneCall className="w-4 h-4 shrink-0" />
                 <span>Liên hệ</span>
               </button>
+
+              <Link
+                href="/cong-khai"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/40 border border-emerald-300/30"
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Trang Công Khai</span>
+              </Link>
+              <Link
+                href="/truc-ban"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/40 border border-cyan-300/30"
+              >
+                <Satellite className="w-4 h-4 shrink-0" />
+                <span>Trang Trực Ban</span>
+              </Link>
 
               {currentUser.email && (
                 <button
