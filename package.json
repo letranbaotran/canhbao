@@ -18,17 +18,21 @@
     "@turf/area": "^7.4.0",
     "@turf/helpers": "^7.4.0",
     "@turf/length": "^7.4.0",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.187.0",
     "crypto-js": "^4.2.0",
     "hls.js": "^1.7.4",
     "html2canvas": "^1.4.1",
+    "ioredis": "^6.2.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.460.0",
     "mqtt": "^5.16.1",
     "next": "^15.0.3",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/crypto-js": "^4.2.2",

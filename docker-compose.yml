@@ -14,6 +14,9 @@ services:
       - REDIS_URL=redis://redis:6379
       - MQTT_BROKER_URL=mqtt://mosquitto:1883
       - IOT_HMAC_SECRET=${IOT_HMAC_SECRET:-easup-iot-secret-2026}
+      - IOT_API_KEY=${IOT_API_KEY:-EASUP_IOT_SECRET_KEY_2026}
+      - NASA_FIRMS_MAP_KEY=${NASA_FIRMS_MAP_KEY:-}
+      - CRON_SECRET=${CRON_SECRET:-easup-cron-secret-2026}
       - VBEE_APP_ID=${VBEE_APP_ID:-}
       - VBEE_ACCESS_TOKEN=${VBEE_ACCESS_TOKEN:-}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
@@ -22,6 +25,7 @@ services:
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - AUTH_USERS_ENV_JSON=${AUTH_USERS_ENV_JSON:-[]}
     volumes:
+      - tts_storage:/app/storage/tts
       - tts_storage:/app/public/storage/tts
       - ./public/storage/kml:/app/public/storage/kml
       - ./.env:/app/.env
@@ -36,15 +40,16 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-canhbao_easup}
     volumes:
       - postgis_data:/var/lib/postgresql/data
+      - ./prisma/migrations:/docker-entrypoint-initdb.d:ro
     ports:
-      - '5435:5432'
+      - '127.0.0.1:5435:5432'
 
   redis:
     image: redis:7-alpine
     container_name: easup_redis
     restart: unless-stopped
     ports:
-      - '6389:6379'
+      - '127.0.0.1:6389:6379'
     volumes:
       - redis_data:/data
 

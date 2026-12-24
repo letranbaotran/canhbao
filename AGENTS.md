@@ -124,3 +124,41 @@ docker compose exec web npx ts-node prisma/seed.ts
 - **Thuật toán Nội suy Tuyến tính Từng đoạn 2 chiều ($Z \leftrightarrow Q \leftrightarrow W$) qua 11 điểm mốc**:
   - $Q < 100\text{ m}^3\text{/s}$: Nút trạng thái `TẮT CẢNH BÁO` (xanh/xám), MBL Ea Súp $< 185.00\text{ m}$, 5 mức ngập đều $0\text{ ha}$ ($0.0\%$), Dân cư $0$ hộ, Giao thông $0\text{ km}$.
   - $Q \ge 100\text{ m}^3\text{/s}$: Nút chuyển sang `ĐANG CẢNH BÁO TRỰC CHIẾN` (Vàng $\rightarrow$ Cam $\rightarrow$ Đỏ), kích hoạt giọng đọc AI An Nhiên và biểu đồ 5 mức ngập nội suy tương thích MIKE FLOOD 4 cấp độ.
+
+---
+
+## 6. KIẾN TRÚC POSTGIS 09 BẢNG, REDIS, CRON 4 LẦN/NGÀY & API SẢN XUẤT
+
+### 6.1. Ràng buộc Docker Compose (`docker-compose.yml`)
+- Khóa cứng cổng nội bộ localhost:
+  - `web` (`easup_web`): `127.0.0.1:8066:3000`
+  - `db` (`easup_postgis`): `127.0.0.1:5435:5432`
+  - `redis` (`easup_redis`): `127.0.0.1:6389:6379`
+- Persistent Volumes: `postgis_data:/var/lib/postgresql/data`, `redis_data:/data`, `tts_storage:/app/storage/tts` (và `/app/public/storage/tts`), `./prisma/migrations:/docker-entrypoint-initdb.d:ro`.
+
+### 6.2. Sơ đồ 09 Bảng PostGIS (`prisma/migrations/001_init_postgis_9_tables.sql`, SRID 4326)
+1. `admin_zones` (`MultiPolygon`, `GIST(geom)`): 20 thôn, buôn xã Ea Súp + Tiểu khu 277, 293.
+2. `reservoirs` (`Point`, `GIST(geom)`) + `rating_curves`: Hồ Ea Súp Thượng (`146.000.000 m³`, MNDBT `143.054.000 m³`) & Hồ Ea Súp Hạ (`9.250.000 m³`, `240 ha`).
+3. `iot_devices` (`Point`, `GIST(geom)`, `last_seen_at DESC`): Thiết bị thực địa ESP32 (`tram-thu-nghiem-01`).
+4. `iot_telemetry` (`recorded_at DESC`): Dữ liệu quan trắc thực tế (`fire`, `soil1_*`, `soil2_*`, `water_level_m`, `battery_v`).
+5. `weather_ensemble_runs` (`run_at DESC`, `valid_at DESC`): Dự báo tổ hợp 16 thành viên Open-Meteo (`rain_min_mm`, `rain_p50_mm`, `rain_max_mm`).
+6. `fire_hotspots` (`Point`, `GIST(geom)`, `acq_datetime DESC`): Điểm nhiệt NASA FIRMS (`VIIRS`, `MODIS`) đối chiếu `ST_Contains` với `admin_zones`.
+7. `satellite_layers_cache` (`captured_at DESC`): Khung giờ ảnh mây đối lưu `HIMAWARI9_IR` và `GIBS_FIRMS`.
+8. `alert_bulletins` (`created_at DESC`): Bản tin cảnh báo (`THEO_DOI`, `CANH_BAO`, `KHAN_CAP`) kèm `delta_value` và `trend`.
+9. `cron_execution_logs` (`started_at DESC`): Nhật ký chạy Cron Worker 4 lần/ngày (`00:00, 06:00, 12:00, 18:00 Asia/Ho_Chi_Minh`).
+
+### 6.3. Biến môi trường bắt buộc (`.env.example`, không commit `.env`)
+- `DATABASE_URL`, `REDIS_URL`, `IOT_API_KEY`, `IOT_HMAC_SECRET`, `NASA_FIRMS_MAP_KEY`, `CRON_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+
+### 6.4. Bảng Tiến Độ Hoàn Thành Task
+
+| Hạng mục | Trạng thái | Tệp triển khai |
+|---|---|---|
+| Docker Compose khóa cổng localhost & volumes | **DONE** | `docker-compose.yml` |
+| Migration PostGIS 09 bảng (SRID 4326) + Seed | **DONE** | `prisma/migrations/001_init_postgis_9_tables.sql`, `scripts/run-migration.mjs` |
+| Client PostgreSQL Pool & Redis Rate Limit / Lock | **DONE** | `src/lib/db.ts`, `src/lib/redis.ts` |
+| API `POST /api/iot/ingest` (Constant-time, Zod, Redis, DB) | **DONE** | `src/app/api/iot/ingest/route.ts` |
+| Cron Worker 4 lần/ngày + khóa phân tán Redis | **DONE** | `src/services/cronWorkerService.ts`, `src/app/api/cron/run/route.ts`, `scripts/run-cron.mjs` |
+| REST APIs (`summary`, `zones.geojson`, `ensemble`, `alerts`, `csv`) | **DONE** | `src/app/api/dashboard/summary`, `map/zones.geojson`, `weather/ensemble`, `alerts/history`, `export/csv` |
+| Kiểm thử Unit Test & Production Build | **DONE** | `tests/unit/postgis_ingest_cron.test.ts` |
+
