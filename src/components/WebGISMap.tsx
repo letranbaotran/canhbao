@@ -1987,34 +1987,6 @@ export const WebGISMap: React.FC<WebGISMapProps> = ({ onOpenCommunityReport }) =
       createSovereigntyMarker(16.5, 112.0, 'Quần đảo Hoàng Sa (Việt Nam)');
       createSovereigntyMarker(10.0, 114.5, 'Quần đảo Trường Sa (Việt Nam)');
 
-      // 4.6 Nạp ranh giới 20 thôn, buôn & tiểu khu từ /api/map/zones.geojson (không phụ thuộc .kmz)
-      fetch('/api/map/zones.geojson')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((fc) => {
-          if (!fc || !Array.isArray(fc.features) || fc.features.length === 0) return;
-          const geoLayer = L.geoJSON(fc, {
-            style: (feature: any) => {
-              const isForest = feature?.properties?.zoneType === 'TIỂU_KHU';
-              return {
-                color: isForest ? '#16a34a' : '#38bdf8',
-                weight: isForest ? 2 : 1.4,
-                dashArray: isForest ? '4 4' : undefined,
-                fillColor: isForest ? '#22c55e' : '#0ea5e9',
-                fillOpacity: 0.08,
-              };
-            },
-            onEachFeature: (feature: any, layer: any) => {
-              const p = feature?.properties || {};
-              layer.bindTooltip(
-                `${p.name || 'Khu vực'} (+${p.avgElevationM ?? '--'}m)`,
-                { sticky: true, direction: 'top' }
-              );
-            },
-          }).addTo(map);
-          zonesGeoJsonLayerRef.current = geoLayer;
-        })
-        .catch(() => {});
-
       // 5. Vùng đệm 5km
       const bufferCircle = L.circle([13.045, 107.905], {
         color: '#E67700',
